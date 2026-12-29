@@ -23,6 +23,7 @@ Giá 0,10 USD / 1 triệu token vào và 0,50 USD / 1 triệu token ra (xem ngà
 - Nói một lượt ở nút Sáng, Tối hoặc +: AI tách ra timeline, điểm cộng, điểm trừ, bài học, việc dự định kèm ngày, và việc cũ đã làm xong. Xem lại rồi mới lưu. Mốc giờ nằm ở tab **Timeline**.
 - Mục **Nhìn lại** ở trang Hôm nay gộp cả ngày theo 5 nhóm. Chạm một nhóm để xem ý nào ghi lúc mấy giờ, kể hay tự gõ, rồi sửa, xóa, thêm tại chỗ. Lời kể gốc nằm ở **Xem … lần ghi**.
 - Kế hoạch: việc dự định cho hôm nay hoặc ngày sau. Tích xong thì việc tự hiện ở Việc chính của ngày đó. Lưu ở tab **Kế hoạch**.
+- Hàng đợi: việc chưa biết ngày nào làm. Ghi ở nút **Hàng đợi**, hoặc chọn **Hàng đợi** thay cho ngày. Khi thêm việc cho một ngày thì chọn lại từ danh sách này. Trong Sheet, các việc này có trạng thái `Chờ`, cột Ngày là ngày ghi ra.
 - Thẻ Habit và ăn uống đọc Sheet của MidKHabit và MidKStrong (60 ngày gần nhất), chỉ xem, không ghi. "Ăn đủ" là đạm từ 90% mục tiêu và calo lệch không quá 10%.
 - Ô viết có nút cho 5 nhóm để tự gõ từng ý, không cần AI. Dùng cả hai thì ý tự gõ được giữ nguyên trong mọi bản AI đưa ra.
 - Kéo quá ảnh đầu (bên trái) thì sang ngày hôm trước, kéo quá ảnh cuối thì sang ngày kế tiếp.

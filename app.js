@@ -149,7 +149,10 @@ function openExt(k) {
 /* ---------- Kế hoạch: việc dự định, tích xong thì tự vào Việc chính của ngày đó ---------- */
 const isDone = (p) => p.state === 'Xong';
 const planOf = (id) => DB[T_PLAN].find((p) => p.id === id);
-const plans = (k) => DB[T_PLAN].filter((p) => p.date === k && p.state !== 'Bỏ').sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0) || (a.createdAt < b.createdAt ? -1 : 1));
+/** Hàng đợi: việc chưa chọn ngày. Trạng thái là "Chờ", cột Ngày giữ ngày ghi ra */
+const waits = (p) => p.state === 'Chờ';
+const queued = () => DB[T_PLAN].filter(waits).sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0) || (a.createdAt > b.createdAt ? -1 : 1));
+const plans = (k) => DB[T_PLAN].filter((p) => p.date === k && p.state !== 'Bỏ' && !waits(p)).sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0) || (a.createdAt < b.createdAt ? -1 : 1));
 const leftover = () => DB[T_PLAN].filter((p) => !p.state && p.date < today() && p.date >= addDays(today(), -14)).sort((a, b) => (a.date < b.date ? -1 : 1));
 const dshort = (k) => (k === today() ? 'Hôm nay' : k === addDays(today(), 1) ? 'Ngày mai' : k === addDays(today(), -1) ? 'Hôm qua' : `${wd(k)} ${dm(k)}`);
 const dateChip = (k, attr, label = dshort(k), min = today()) => `<label class="dchip">${IC.cal}<span>${label}</span><input type="date" value="${k}" min="${min}" ${attr} aria-label="Chọn ngày"></label>`;
@@ -164,7 +167,7 @@ const planCount = (k) => { const l = plans(k); return l.length ? `${l.filter(isD
 function planSection(k) {
   const l = plans(k), old = k === today() ? leftover() : []; if (!l.length && k < today()) return '';
   return `<section><h2>Dự định${l.length ? `<small class="cnt">${planCount(k)}</small>` : ''}</h2>${l.length ? `<ul class="plan">${l.map((p) => planRow(p, k < today(), k)).join('')}</ul>` : k > today() ? '<p class="empty">Chưa có việc nào cho ngày này.</p>' : ''}
-    ${k >= today() ? `<button class="ghost" data-a="plan" data-k="${k}">${IC.plus}${l.length ? 'Thêm việc' : 'Lên kế hoạch'}</button>` : ''}
+    ${k >= today() ? `<div class="acts two"><button class="ghost" data-a="plan" data-k="${k}">${IC.plus}${l.length ? 'Thêm việc' : 'Lên kế hoạch'}</button><button class="ghost" data-a="queue">Hàng đợi${queued().length ? `<small class="cnt">${queued().length}</small>` : ''}</button></div>` : ''}
     ${old.length ? `<h2>Còn lại từ hôm trước</h2><ul class="plan">${old.map((p) => planRow(p, true, '')).join('')}</ul>` : ''}</section>`;
 }
 /** Trong check-in tối: tích nốt việc đã làm, dời hoặc bỏ việc chưa xong */
@@ -173,7 +176,7 @@ function paintEve() {
   box.innerHTML = l.length ? `<h2>Dự định<small class="cnt">${planCount(sheet.k)}</small></h2><ul class="plan">${l.map((p) => planRow(p, true, sheet.k)).join('')}</ul>` : '';
 }
 /** Vẽ lại sau khi tích, dời, bỏ; không đụng tới chữ đang gõ trong bảng */
-const replan = () => { if (st.locked) return; if (sheet) paintEve(); else render(); };
+const replan = () => { if (st.locked) return; if (sheet?.type === 'queue') paintQlist(); else if (sheet) paintEve(); else render(); };
 function setPlan(id, patch, msg) {
   const p = planOf(id); if (!p) return;
   const was = Object.fromEntries(Object.keys(patch).map((f) => [f, p[f] ?? '']));
@@ -181,16 +184,37 @@ function setPlan(id, patch, msg) {
   if (msg) toast(msg, () => { save(T_PLAN, { id, ...was }); replan(); });
 }
 function movePlan(id, k) {
-  const p = planOf(id); if (!p || !/^\d{4}-\d\d-\d\d$/.test(k) || k === p.date) return;
+  const p = planOf(id); if (!p || !/^\d{4}-\d\d-\d\d$/.test(k) || (k === p.date && !waits(p))) return;
   if (k < today()) return toast('Chọn hôm nay hoặc ngày sau nhé');
+  if (waits(p)) return setPlan(id, { date: k, state: '', ...(p.top && topFull(k, []) ? { top: '' } : {}) }, `Đã xếp vào ${dshort(k).toLowerCase()}`);
   setPlan(id, { date: k, moves: (Number(p.moves) || 0) + (k > p.date ? 1 : 0) }, `Đã dời sang ${dshort(k).toLowerCase()}`);
 }
+/** Bảng Hàng đợi: ghi nhanh việc chưa biết ngày nào làm, rồi xếp vào ngày khi muốn */
+function openQueue() { const s = { type: 'queue', k: '', draft: 'kh:cho', items: [], notes: [] }; s.raw = drafts[s.draft] || ''; paintQueue(s); if (!queued().length) $('#raw').focus(); }
+function paintQueue(s) {
+  openSheet(s, 'Hàng đợi', `
+    <textarea id="raw" rows="3" data-draft="${esc(s.draft)}" placeholder="Chợt nghĩ ra việc gì thì ghi vào đây, mỗi dòng một việc" aria-label="Việc chưa chọn ngày">${esc(s.raw)}</textarea><div id="qlist"></div>`,
+  `<button class="ghost" data-a="planai">${IC.spark}Nhờ AI rút việc</button><button class="primary" data-a="qadd">Thêm</button>`);
+  paintQlist();
+}
+function paintQlist() {
+  const l = queued(), mai = addDays(today(), 1);
+  $('#qlist').innerHTML = l.length ? `<h2>Chưa chọn ngày<small class="cnt">${l.length}</small></h2><ul class="plan">${l.map((p) => { const id = esc(p.id); return `<li><div><button class="tick" role="checkbox" aria-checked="false" data-a="tick" data-id="${id}" aria-label="${esc(p.text)}"><i>${IC.check}</i></button>
+    <button class="ptext" data-a="planedit" data-id="${id}">${esc(p.text)}<small>Ghi ${dshort(p.date).replace(/^H/, 'h')}</small></button>${p.top ? `<span class="star" title="Quan trọng">${IC.star}</span>` : ''}</div>
+    <p><button data-a="planmove" data-id="${id}" data-k="${today()}">Hôm nay</button><button data-a="planmove" data-id="${id}" data-k="${mai}">Ngày mai</button>${dateChip('', `data-mv="${id}"`, 'Chọn ngày')}</p></li>`; }).join('')}</ul>` : '<p class="hint">Việc chưa biết ngày nào làm thì để ở đây. Khi thêm việc cho một ngày, bạn chọn lại từ danh sách này.</p>';
+}
+/** Danh sách hàng đợi để chọn vào ngày đang lên kế hoạch */
+function pickQueue(s) {
+  const l = s.k && !s.edit ? queued().filter((p) => !s.items.some((t) => t.id === p.id)) : [];
+  return l.length ? `<h2>Lấy từ hàng đợi<small class="cnt">${l.length}</small></h2><ul class="plan pickq">${l.map((p) => `<li><button data-a="qpick" data-id="${esc(p.id)}">${IC.plus}<span class="ptext">${esc(p.text)}</span>${p.top ? `<span class="star" title="Quan trọng">${IC.star}</span>` : ''}</button></li>`).join('')}</ul>` : '';
+}
 /** Bước 1: nói hoặc gõ việc muốn làm */
-function openPlan(k) { const s = { type: 'plan', k, draft: `kh:${k}`, items: [], notes: [] }; s.raw = drafts[s.draft] || ''; paintAsk(s); $('#raw').focus(); }
+function openPlan(k) { const s = { type: 'plan', k, draft: `kh:${k}`, items: [], notes: [] }; s.raw = drafts[s.draft] || ''; paintAsk(s); if (!$('.pickq')) $('#raw').focus(); } // có hàng đợi thì chưa bật bàn phím, để thấy danh sách
 function paintAsk(s) {
+  if (!s.k) return paintQueue(s);
   openSheet(s, `Lên kế hoạch${suffix(s.k)}`, `
-    <textarea id="raw" rows="8" data-draft="${esc(s.draft)}" placeholder="${s.k === today() ? 'Hôm nay bạn muốn làm gì?' : 'Ngày này bạn muốn làm gì?'}" aria-label="Việc muốn làm">${esc(s.raw)}</textarea>
-    <p class="hint">Bấm micro rồi cứ nói thoải mái, AI rút thành từng việc. Nói "mai", "thứ sáu" thì việc tự vào đúng ngày.</p>`,
+    <textarea id="raw" rows="${queued().length ? 4 : 8}" data-draft="${esc(s.draft)}" placeholder="${s.k === today() ? 'Hôm nay bạn muốn làm gì?' : 'Ngày này bạn muốn làm gì?'}" aria-label="Việc muốn làm">${esc(s.raw)}</textarea>
+    <p class="hint">Bấm micro rồi cứ nói thoải mái, AI rút thành từng việc. Nói "mai", "thứ sáu" thì việc tự vào đúng ngày.</p>${pickQueue(s)}`,
   `<button class="ghost" data-a="planhand">Tự gõ từng việc</button><button class="primary ai" data-a="planai">${IC.spark}Nhờ AI rút việc</button>`);
 }
 async function askPlan() {
@@ -199,22 +223,22 @@ async function askPlan() {
   document.activeElement?.blur?.();
   openSheet(s, 'Đang rút việc…', '<div class="wait" role="status"><i></i><i></i><i></i><p>AI đang đọc, thường mất vài giây.</p></div>');
   let r;
-  try { r = await api('ai.plan', { text: s.raw, today: today(), day: s.k }, 120000); } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
+  try { r = await api('ai.plan', { text: s.raw, today: today(), day: s.k, later: true }, 120000); } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
   if (sheet !== s) return; // đã đóng; lời kể vẫn còn trong nháp
   if (!r.ok) { paintAsk(s); return toast(r.error || 'AI chưa trả lời được'); }
-  s.items = r.tasks.map((t) => ({ ...t })); s.notes = r.notes || []; paintItems(s);
+  s.unread = false; s.items = [...s.items.filter((t) => t.id), ...r.tasks]; s.notes = r.notes || []; paintItems(s);
 }
 const itemRows = (s) => `<ul class="plan edit">${s.items.map((t, i) => `<li><div><textarea rows="1" data-pt="${i}" placeholder="Việc cần làm" aria-label="Việc ${i + 1}">${esc(t.text)}</textarea>${s.edit ? '' : `<button class="ico" data-a="itemdel" data-v="${i}" aria-label="Xóa việc này">${IC.close}</button>`}</div>
-      <p>${dateChip(t.date, `data-pd="${i}"`, dshort(t.date), t.date < today() ? t.date : today())}<button class="${t.top ? 'on' : ''}" aria-pressed="${!!t.top}" data-a="itemtop" data-v="${i}">${IC.star}Quan trọng</button></p></li>`).join('')}</ul>`;
+      <p>${dateChip(t.date, `data-pd="${i}"`, t.date ? dshort(t.date) : 'Chọn ngày', t.date && t.date < today() ? t.date : today())}${s.done ? '' : `<button class="${t.date ? '' : 'on'}" aria-pressed="${!t.date}" data-a="itemwait" data-v="${i}">Hàng đợi</button>`}<button class="${t.top ? 'on' : ''}" aria-pressed="${!!t.top}" data-a="itemtop" data-v="${i}">${IC.star}Quan trọng</button></p></li>`).join('')}</ul>`;
 const ITEM_ADD = `<button class="ghost" data-a="itemadd">${IC.plus}Thêm việc</button>`;
 /** Bước 2: xem lại, sửa chữ, đổi ngày, đánh dấu quan trọng. Cũng dùng để sửa một việc đã lưu */
 function paintItems(s, focus = -1) {
   const y = sheet === s ? $('#sheet .body')?.scrollTop : 0;
   openSheet(s, s.edit ? 'Sửa việc' : 'Xem lại rồi lưu', `${itemRows(s)}
-    ${s.edit ? '' : ITEM_ADD}
+    ${s.edit ? '' : ITEM_ADD + pickQueue(s)}
     ${s.notes.length ? `<h2>Không phải việc cần làm</h2><div class="grp edit side"><textarea rows="1" id="pnote" aria-label="Lưu vào nhật ký sáng">${esc(s.notes.join('\n'))}</textarea></div><p class="hint">Phần này được lưu vào nhật ký${s.k === today() ? ' sáng nay' : ' hôm nay'}. Không cần thì xóa đi.</p>` : ''}`,
   s.edit ? `<button class="ico danger" data-a="plandrop" data-id="${esc(s.edit)}" aria-label="Bỏ việc này">${IC.trash}</button><button class="primary" data-a="plansave">Lưu</button>`
-    : '<button class="ghost" data-a="planback">Quay lại</button><button class="primary" data-a="plansave">Lưu kế hoạch</button>');
+    : `<button class="ghost" data-a="planback">Quay lại</button><button class="primary" data-a="plansave">${s.k ? 'Lưu kế hoạch' : 'Lưu'}</button>`);
   $('#sheet .body').scrollTop = y; if (focus >= 0) $(`[data-pt="${focus}"]`)?.focus();
 }
 function readItems() {
@@ -225,14 +249,16 @@ function readItems() {
   if ($('#pnote')) sheet.notes = lines($('#pnote').value);
 }
 /** Mỗi ngày tối đa 3 việc quan trọng */
-const topFull = (k, items, skip) => plans(k).filter((p) => p.top && !items.some((t) => t.id === p.id)).length + items.filter((t) => t !== skip && t.top && t.date === k).length >= 3;
+const topFull = (k, items, skip) => !!k && plans(k).filter((p) => p.top && !items.some((t) => t.id === p.id)).length + items.filter((t) => t !== skip && t.top && t.date === k).length >= 3;
 /** Lưu các việc; trả về số việc bị bỏ dấu quan trọng vì ngày đó đã đủ 3 */
 function commitItems(list) {
-  let over = 0;
+  let over = 0; const free = queued().filter((p) => !list.some((t) => t.id === p.id));
+  list.forEach((t) => { if (t.id) return; const i = free.findIndex((p) => p.text.toLowerCase() === t.text.toLowerCase()); if (i >= 0) t.id = free.splice(i, 1)[0].id; }); // trùng việc trong hàng đợi thì dùng lại, không tạo hai lần
   list.forEach((t, i) => { if (t.top && topFull(t.date, list.slice(0, i))) { t.top = false; over++; } });
   list.forEach((t, i) => {
-    const old = t.id && planOf(t.id), row = { id: t.id || uid(), text: t.text, date: t.date, top: t.top ? 'x' : '' };
-    if (old) { if (t.date > old.date) row.moves = (Number(old.moves) || 0) + 1; } else Object.assign(row, { state: '', createdAt: new Date(Date.now() + i).toISOString() });
+    const old = t.id && planOf(t.id), row = { id: t.id || uid(), text: t.text, date: t.date || (old && waits(old) ? old.date : today()), top: t.top ? 'x' : '' };
+    if (!t.date) row.state = 'Chờ'; else if (old && waits(old)) row.state = '';
+    if (old) { if (t.date > old.date && !waits(old)) row.moves = (Number(old.moves) || 0) + 1; } else Object.assign(row, { state: row.state || '', createdAt: new Date(Date.now() + i).toISOString() });
     save(T_PLAN, row);
   });
   return over;
@@ -247,9 +273,10 @@ function savePlan() {
       : { id: uid(), date: today(), slot: 'Sáng', main: '', plus: '', minus: '', lesson: '', side: s.notes.join('\n'), raw: s.raw, createdAt: now });
   }
   if (s.notes.length && !day(today()).amAt) save(T_DAY, { id: today(), amAt: now });
-  if (!s.edit) clearDraft(s.draft);
-  const away = list.filter((t) => t.date !== s.k).length;
-  closeSheet(); toast(over ? 'Đã lưu. Mỗi ngày chỉ giữ 3 việc quan trọng' : s.edit ? 'Đã lưu' : !list.length ? 'Đã lưu vào nhật ký' : `Đã lưu ${list.length} việc${away ? `, ${away} việc ở ngày khác` : ''}`);
+  if (!s.edit && !s.unread) clearDraft(s.draft);
+  const wait = list.filter((t) => !t.date).length, away = list.filter((t) => t.date && t.date !== s.k).length;
+  closeSheet(); if (s.back || !s.k) openQueue();
+  toast(over ? 'Đã lưu. Mỗi ngày chỉ giữ 3 việc quan trọng' : s.edit ? (wait && !s.back ? 'Đã cho vào hàng đợi' : 'Đã lưu') : !list.length ? 'Đã lưu vào nhật ký' : `Đã lưu ${list.length} việc${wait && s.k ? `, ${wait} việc vào hàng đợi` : ''}${away ? `, ${away} việc ở ngày khác` : ''}`);
 }
 
 /* ---------- Timeline: mấy giờ làm gì ---------- */
@@ -519,18 +546,18 @@ async function askAI(parts) {
   if (!s.raw) return toast(condensed(s.groups) ? 'Ý tự gõ thì bấm Lưu là xong. AI chỉ xử lý phần kể ở ô bên dưới' : 'Nói hoặc viết vài câu trước nhé');
   document.activeElement?.blur?.();
   openSheet(s, 'Đang sắp xếp…', waitHtml);
-  const from = s.k < today() ? s.k : today(), known = DB[T_PLAN].filter((p) => p.date >= from && p.state !== 'Bỏ');
-  const open = [...plans(s.k).filter((p) => !isDone(p)), ...(s.k === today() ? leftover() : [])];
+  const from = s.k < today() ? s.k : today(), known = DB[T_PLAN].filter((p) => p.date >= from && p.state !== 'Bỏ' && !waits(p));
+  const open = [...plans(s.k).filter((p) => !isDone(p)), ...(s.k === today() ? leftover() : []), ...queued()];
   let r;
   try {
-    r = await api('ai.all', { text: splitRaw(s.raw)[0], slot: s.slot, today: today(), day: s.k, open: open.map((p) => p.text), done: plans(s.k).filter(isDone).map((p) => p.text),
+    r = await api('ai.all', { later: true, text: splitRaw(s.raw)[0], slot: s.slot, today: today(), day: s.k, open: open.map((p) => p.text), done: plans(s.k).filter(isDone).map((p) => p.text),
       have: { tasks: known.filter((p) => !isDone(p)).map((p) => `${p.text} (${p.date})`), timeline: tl(s.k).map((t) => `${t.start} ${t.text}`.trim()) } }, 120000);
   } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
   if (sheet !== s) return; // đã đóng bảng trong lúc chờ; bài vẫn còn trong nháp
   if (!r.ok) { if (parts) paintReview(s); else paintJournal(s); return toast(r.error || 'AI chưa trả lời được'); }
   const hand = handOf(s); // ý tự gõ giữ nguyên trong cả 3 bản
   if (want('nk')) s.opts = r.options.map((o) => Object.fromEntries(GKEYS.map((g) => [g, [...new Set([...hand[g], ...lines(o[g])])].join('\n')]))); if (!parts) s.pick = 1;
-  const dup = (t) => known.some((p) => p.text.toLowerCase() === t.text.toLowerCase() && p.date === t.date);
+  const dup = (t) => (t.date ? known.filter((p) => p.date === t.date) : queued()).some((p) => p.text.toLowerCase() === t.text.toLowerCase());
   if (want('tl')) s.tl = r.timeline.filter((t) => !tl(t.date).some((x) => x.start === t.start && x.text.toLowerCase() === t.text.toLowerCase()));
   if (want('plan')) { s.items = r.tasks.filter((t) => !dup(t)); s.did = r.done.map((i) => ({ id: open[i].id, on: true })); }
   s.notes = []; s.redo = null; paintReview(s); if (parts) toast(`Đã làm lại ${parts.map((p) => REDO[p].toLowerCase()).join(', ')}`);
@@ -716,20 +743,31 @@ const ACT = {
   ext(b) { openExt(b.dataset.k); }, settings: openSettings, close: closeSheet,
   quick() { if (st.tab === 'today' && st.date > today()) return openPlan(st.date); openJournal(null, st.tab === 'today' && canEdit(st.date) ? st.date : today(), ''); },
   checkin(b) { const v = b.dataset.v; const old = oldPost(st.date); openJournal(journal(st.date).find((e) => e.slot === v) || (old?.slot === v ? old : null), st.date, v); },
-  plan(b) { openPlan(b.dataset.k); }, planai: askPlan, plansave: savePlan, planback() { readItems(); paintAsk(sheet); },
-  planhand() { const s = sheet; s.raw = $('#raw').value.trim(); s.notes = []; s.items = (lines(s.raw).length ? lines(s.raw) : ['']).map((text) => ({ text, date: s.k, top: false })); paintItems(s, s.items.length - 1); },
-  planedit(b) { const p = planOf(b.dataset.id); if (!p || sheet) return; paintItems({ type: 'plan', k: p.date, edit: p.id, raw: '', notes: [], items: [{ id: p.id, text: p.text, date: p.date, top: !!p.top }] }); },
+  plan(b) { openPlan(b.dataset.k); }, queue: openQueue,
+  qadd() {
+    const s = sheet; s.raw = $('#raw').value.trim(); const have = queued().map((p) => p.text.toLowerCase()), l = [...new Set(lines(s.raw))].filter((x) => !have.includes(x.toLowerCase()));
+    if (!s.raw) return toast('Ghi việc vào ô trên trước nhé');
+    commitItems(l.map((text) => ({ text, date: '', top: false }))); clearDraft(s.draft); s.raw = ''; paintQueue(s); toast(l.length ? `Đã thêm ${l.length} việc vào hàng đợi` : 'Việc này đã có trong hàng đợi');
+  },
+  qpick(b) {
+    const s = sheet, p = planOf(b.dataset.id); if (!p) return;
+    if ($('#raw')) { s.raw = $('#raw').value.trim(); s.unread = !!s.raw; } else readItems(); // chữ đang gõ dở vẫn còn trong nháp
+    s.items = s.items.filter((t) => t.text); s.items.push({ id: p.id, text: p.text, date: s.k, top: !!p.top && !topFull(s.k, s.items) }); paintItems(s);
+  },
+  itemwait(b) { readItems(); const t = sheet.items[+b.dataset.v]; t.date = t.date ? '' : sheet.k > today() ? sheet.k : today(); if (t.top && topFull(t.date, sheet.items, t)) t.top = false; repaint(); }, planai: askPlan, plansave: savePlan, planback() { readItems(); paintAsk(sheet); },
+  planhand() { const s = sheet; s.raw = $('#raw').value.trim(); s.notes = []; s.unread = false; s.items = [...s.items.filter((t) => t.id), ...(lines(s.raw).length ? lines(s.raw) : ['']).map((text) => ({ text, date: s.k, top: false }))]; paintItems(s, s.items.length - 1); },
+  planedit(b) { const p = planOf(b.dataset.id); if (!p || (sheet && sheet.type !== 'queue')) return; paintItems({ type: 'plan', k: waits(p) ? '' : p.date, edit: p.id, done: isDone(p), back: !!sheet, raw: '', notes: [], items: [{ id: p.id, text: p.text, date: waits(p) ? '' : p.date, top: !!p.top }] }); },
   itemadd() { readItems(); sheet.items.push({ text: '', date: sheet.k, top: false }); repaint(sheet.items.length - 1); },
   itemdel(b) { readItems(); sheet.items.splice(+b.dataset.v, 1); repaint(); },
   itemtop(b) { readItems(); const t = sheet.items[+b.dataset.v]; if (!t.top && topFull(t.date, sheet.items, t)) return toast('Mỗi ngày tối đa 3 việc quan trọng'); t.top = !t.top; repaint(); },
   tick(b) {
     const p = planOf(b.dataset.id); if (!p) return;
     if (isDone(p)) return setPlan(p.id, { state: '', doneAt: '' });
-    const early = p.date > today(); // làm xong sớm thì tính cho hôm nay
-    setPlan(p.id, { state: 'Xong', doneAt: new Date().toISOString(), ...(early ? { date: today() } : {}) }, early ? 'Xong sớm, đã ghi vào hôm nay' : 'Xong, đã vào Việc chính');
+    const early = p.date > today(), q = waits(p); // làm xong sớm thì tính cho hôm nay
+    setPlan(p.id, { state: 'Xong', doneAt: new Date().toISOString(), ...(early || q ? { date: today() } : {}) }, early ? 'Xong sớm, đã ghi vào hôm nay' : 'Xong, đã vào Việc chính');
   },
   planmove(b) { movePlan(b.dataset.id, b.dataset.k); },
-  plandrop(b) { if (sheet?.edit) closeSheet(); setPlan(b.dataset.id, { state: 'Bỏ', doneAt: '' }, 'Đã bỏ việc này'); },
+  plandrop(b) { if (sheet?.edit) { const back = sheet.back; closeSheet(); if (back) openQueue(); } setPlan(b.dataset.id, { state: 'Bỏ', doneAt: '' }, 'Đã bỏ việc này'); },
   grp(b) { openGrp(b.dataset.k, b.dataset.v); }, gdel(b) { b.closest('.ln').remove(); },
   gsave() { const back = commitGrp(); closeSheet(); toast(back ? 'Đã lưu' : 'Chưa có gì thay đổi', back); },
   gopen(b) { commitGrp(); const e = DB[T_JOURNAL].find((x) => x.id === b.dataset.id); if (e) openJournal(e); else closeSheet(); },
@@ -748,7 +786,7 @@ const ACT = {
     s.groups = { ...s.opts[s.pick] };
     if (s.raw.length > 45000) return toast('Bài quá dài, hãy tách làm hai');
     const now = new Date().toISOString(), did = s.did.filter((d) => d.on), tasks = s.items.filter((t) => t.text), marks = commitTl(s.tl.filter((t) => t.text));
-    did.forEach((d) => save(T_PLAN, { id: d.id, state: 'Xong', doneAt: now, ...(planOf(d.id).date < s.k ? { date: s.k } : {}) })); commitItems(tasks);
+    did.forEach((d) => save(T_PLAN, { id: d.id, state: 'Xong', doneAt: now, ...(planOf(d.id).date < s.k || waits(planOf(d.id)) ? { date: s.k } : {}) })); commitItems(tasks);
     s.parts = [marks && `${marks} mốc giờ`, tasks.length && `${tasks.length} việc dự định`, did.length && `${did.length} việc đã xong`].filter(Boolean).join(', ');
     saveJournal();
   },

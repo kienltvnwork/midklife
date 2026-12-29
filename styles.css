@@ -71,6 +71,8 @@ h2{font-size:15px;font-weight:600;color:var(--mut);margin:26px 0 10px;display:fl
 .plan p svg{width:17px;height:17px;color:var(--mut)}.plan p .on{border-color:var(--gold)}.plan p .on svg{color:var(--gold);fill:currentColor}
 .plan:not(.edit) li>p{gap:6px}.plan:not(.edit) p>*{padding:0 10px}.plan:not(.edit) p svg{display:none}
 .dchip input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;padding:0;font-size:16px;cursor:pointer}.dchip:focus-within{outline:2px solid var(--gold);outline-offset:2px}
+.plan.edit:not(.tle) li>p{gap:5px}.plan.edit:not(.tle) p>*{padding:0 8px}#qlist .plan p>*{padding:0 9px}.pickq button{display:flex;align-items:center;width:100%;text-align:left}.pickq button>svg{width:20px;height:20px;margin:0 10px 0 8px;color:var(--gold);flex:none}.pickq .ptext{display:flex;align-items:center}
+.acts.two .ghost{flex:1;width:auto;padding:0 8px}
 .plan.edit{padding:0 6px 0 14px}.plan.edit li>p{padding-left:0}.plan.edit textarea{flex:1;background:none;border:0;border-radius:0;padding:12px 0 8px;margin:0;overflow:hidden}
 .back{margin-top:10px}.cal .next{background:none;border-color:var(--line)}.cal .next[aria-pressed=true]{border-color:var(--tx)}.cal .todo{background:none;box-shadow:inset 0 0 0 1.5px var(--tx)}
 /* Timeline */

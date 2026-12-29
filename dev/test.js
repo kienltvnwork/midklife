@@ -34,6 +34,8 @@ assert.equal(Buffer.from(call({ action: 'photo.get', token, id: 'photo-0001' }).
   const r = plan({ day: '2026-12-30' }); assert.deepEqual(r.tasks, [t('Gọi A', '2027-01-01'), t('Cũ', '2026-12-30'), t('Sai', '2026-12-30'), t('B', '2026-12-30'), t('C', '2026-12-30', false)], 'ngày lạ về mặc định, tối đa 3 việc quan trọng'); assert.deepEqual(r.notes, ['ngủ ngon']);
   const m = be.ai.last.body.messages[0].content; assert(m.includes('2026-12-29 Thứ ba (hôm nay)') && m.includes('2027-01-01 Thứ sáu') && m.includes('Ngày mặc định: 2026-12-30'));
   assert(plan({ day: '2020-01-01' }).ok); assert(be.ai.last.body.messages[0].content.includes('Ngày mặc định: 2026-12-29'));
+  reply({ tasks: [t('Mua đèn', ''), t('B', '2026-12-30')], notes: [] }); assert.deepEqual(plan({ later: true }).tasks.map((x) => x.date), ['', '2026-12-30'], 'hàng đợi giữ ngày rỗng'); assert.equal(plan({}).tasks[0].date, '2026-12-29', 'app bản cũ không nhận ngày rỗng');
+  reply({ tasks: [t('Mua đèn', 'x')], notes: [] }); assert.equal(plan({ later: true, day: '' }).tasks[0].date, '');
   reply({ tasks: [], notes: [] }); assert.equal(plan({}).ok, false); be.ai.reply = null;
   assert(call({ action: 'ai.clean', token, text: 'họp', slot: 'Tối', done: ['Gọi A'] }).ok); assert(be.ai.last.body.messages[0].content.includes('- Gọi A'));
   // nói một lượt, tách mọi mục

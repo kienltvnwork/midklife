@@ -42,11 +42,11 @@ function makeBackend() {
     return { getResponseCode: () => code, getContentText: () => text };
   };
   const fakePlan = (text) => {
-    const base = /Ngày mặc định: (\S+)/.exec(text)[1], cal = [...text.matchAll(/^(\d{4}-\d\d-\d\d) (Chủ nhật|Thứ \S+)/gm)], now = cal[0][1], tasks = [], notes = [];
+    const base = (/Ngày mặc định: (\d\S+)/.exec(text) || ['', ''])[1], cal = [...text.matchAll(/^(\d{4}-\d\d-\d\d) (Chủ nhật|Thứ \S+)/gm)], now = cal[0][1], tasks = [], notes = [];
     text.replace(/^[^]*<ke_hoach>|<\/ke_hoach>[^]*$/g, '').split(/[.,;\n]+/).map((x) => x.trim()).filter(Boolean).forEach((x) => {
       if (/ngủ ngon|mệt|vui|buồn|thấy/i.test(x)) return notes.push(x);
-      const w = /(chủ nhật|thứ (?:hai|ba|tư|năm|sáu|bảy))/i.exec(x), date = /ngày mai|\bmai\b/i.test(x) ? cal[1][1] : w ? cal.slice(1).find((c) => c[2].toLowerCase() === w[1].toLowerCase())[1] : /^(hôm )?nay\b/i.test(x) ? now : base;
-      const t = x.replace(/ngày mai|\bmai\b|chủ nhật|thứ (hai|ba|tư|năm|sáu|bảy)|chắc phải|chắc là|rảnh thì|\bthì\b/gi, ' ').replace(/\s+/g, ' ').trim().replace(/^((hôm nay|nay|sáng|chiều|tối|à|ờ|nhớ|phải|định|đi|nốt|rồi) )+/i, '').replace(/ nốt /, ' ');
+      const w = /(chủ nhật|thứ (?:hai|ba|tư|năm|sáu|bảy))/i.exec(x), date = /hôm nào|lúc nào|khi nào|hàng đợi/i.test(x) ? '' : /ngày mai|\bmai\b/i.test(x) ? cal[1][1] : w ? cal.slice(1).find((c) => c[2].toLowerCase() === w[1].toLowerCase())[1] : /^(hôm )?nay\b/i.test(x) ? now : base;
+      const t = x.replace(/ngày mai|\bmai\b|chủ nhật|thứ (hai|ba|tư|năm|sáu|bảy)|(hôm|lúc) nào( rảnh| đó)?|chắc phải|chắc là|rảnh thì|\bthì\b/gi, ' ').replace(/\s+/g, ' ').trim().replace(/^((hôm nay|nay|sáng|chiều|tối|à|ờ|nhớ|phải|định|đi|nốt|rồi) )+/i, '').replace(/ nốt /, ' ');
       if (t) tasks.push({ text: t[0].toUpperCase() + t.slice(1), date, top: /khách|báo giá|video|họp/i.test(t) });
     });
     return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ tasks, notes }) }] };
@@ -63,8 +63,8 @@ function makeBackend() {
     raw.split(/[.,;\n]+/).map((x) => x.trim()).filter(Boolean).forEach((x) => {
       const w = /(chủ nhật|thứ (?:hai|ba|tư|năm|sáu|bảy|\d))/i.exec(x), tomorrow = /ngày mai|\bmai\b/i.test(x);
       if (w || tomorrow || /(?<!\p{L})(nhớ|định|sẽ|phải)(?!\p{L})/iu.test(x)) {
-        const nm = w && w[1].toLowerCase().replace(/\d/, (d) => ['', '', 'hai', 'ba', 'tư', 'năm', 'sáu', 'bảy'][d]), t = x.replace(/ngày mai|\bmai\b|chủ nhật|thứ (hai|ba|tư|năm|sáu|bảy|\d)|(?<!\p{L})(nhớ|định|sẽ|phải|chắc|thì|hôm nay|nay)(?!\p{L})/giu, ' ').replace(/^\s*(à|ờ|rồi)\s/i, '').replace(/\s+/g, ' ').trim();
-        return t && tasks.push({ text: cap(t), date: tomorrow ? next[0][1] : nm ? next.find((c) => c[2].toLowerCase() === nm)[1] : base, top: /khách|báo giá|video|họp/i.test(t) });
+        const nm = w && w[1].toLowerCase().replace(/\d/, (d) => ['', '', 'hai', 'ba', 'tư', 'năm', 'sáu', 'bảy'][d]), t = x.replace(/ngày mai|\bmai\b|(hôm|lúc) nào( rảnh| đó)?|chủ nhật|thứ (hai|ba|tư|năm|sáu|bảy|\d)|(?<!\p{L})(nhớ|định|sẽ|phải|chắc|thì|hôm nay|nay)(?!\p{L})/giu, ' ').replace(/^\s*(à|ờ|rồi)\s/i, '').replace(/\s+/g, ' ').trim();
+        return t && tasks.push({ text: cap(t), date: /hôm nào|lúc nào|khi nào|hàng đợi/i.test(x) ? '' : tomorrow ? next[0][1] : nm ? next.find((c) => c[2].toLowerCase() === nm)[1] : base, top: /khách|báo giá|video|họp/i.test(t) });
       }
       const hit = /xong|rồi/i.test(x) && open.find((o) => words(o[2]).filter((v) => words(x).includes(v)).length >= 3); if (hit) done.push(Number(hit[1]));
       const m = new RegExp(T + '(?:\\s*(?:đến|tới|-)\\s*' + T + ')?', 'i').exec(x);

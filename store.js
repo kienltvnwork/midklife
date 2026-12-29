@@ -32,7 +32,7 @@ function persist() {
   if (!LS.set('data', DB)) { // đầy bộ nhớ: chỉ giữ 120 ngày gần nhất trên máy, bản đủ vẫn ở Sheet
     LS.del('data');
     const from = addDays(today(), -120), cut = {};
-    for (const t of Object.keys(DB)) cut[t] = DB[t].filter((r) => (r.date || r.id) >= from);
+    for (const t of Object.keys(DB)) cut[t] = DB[t].filter((r) => (r.date || r.id) >= from || r.state === 'Chờ');
     LS.set('data', cut);
     if (!okQueue) LS.set('queue', QUEUE);
   }

@@ -28,8 +28,9 @@ function seed(be) {
   });
   ops.push({ t: 'upsert', table: 'Nhật ký', row: { id: 'demo-0', date: key(0), slot: '', raw: RAW, createdAt: new Date().toISOString() } });
   [[1, 'Quay 3 clip cho khách', 'x', 'Xong'], [1, 'Gửi báo giá cho Nam', 'x', ''], [1, 'Mua pin cho micro', '', 'Xong'],
-    [0, 'Dựng xong video cho khách', 'x', 'Xong'], [0, 'Gọi Hà chốt lịch quay', 'x', ''], [0, 'Học tiếng Anh 30 phút', '', ''], [-1, 'Họp nhóm lúc 14h', 'x', ''], [-4, 'Nộp bảng công', '', '']]
-    .forEach(([n, text, top, state], i) => ops.push({ t: 'upsert', table: 'Kế hoạch', row: { id: 'demo-kh-' + i, date: key(n), text, top, state, doneAt: state ? iso(n, 20).toISOString() : '', createdAt: iso(Math.max(n, 0), 7).toISOString() } }));
+    [0, 'Dựng xong video cho khách', 'x', 'Xong'], [0, 'Gọi Hà chốt lịch quay', 'x', ''], [0, 'Học tiếng Anh 30 phút', '', ''], [-1, 'Họp nhóm lúc 14h', 'x', ''], [-4, 'Nộp bảng công', '', ''],
+    [2, 'Tìm phòng thu âm mới', '', 'Chờ'], [1, 'Học dựng 3D cơ bản', '', 'Chờ'], [0, 'Dọn lại ổ cứng cũ', '', 'Chờ']]
+    .forEach(([n, text, top, state], i) => ops.push({ t: 'upsert', table: 'Kế hoạch', row: { id: 'demo-kh-' + i, date: key(n), text, top, state, doneAt: state === 'Xong' ? iso(n, 20).toISOString() : '', createdAt: iso(Math.max(n, 0), 7).toISOString() } }));
   Object.entries(DAY_TL).forEach(([n, l]) => l.forEach(([start, end, text], seq) => ops.push({ t: 'upsert', table: 'Timeline', row: { id: `demo-tl-${n}-${seq}`, date: key(+n), start, end, text, seq, createdAt: iso(+n, 21).toISOString() } })));
   be.ctx.sync_(ops);
 }

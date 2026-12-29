@@ -78,7 +78,7 @@ function doPost(e) {
       case 'sync': return json_(withLock_(() => sync_(b.ops || [])));
       case 'ai.clean': return json_(aiClean_(b.text, b.slot, b.done));
       case 'ai.all': return json_(aiAll_(b));
-      case 'ai.plan': return json_(aiPlan_(b.text, b.today, b.day));
+      case 'ai.plan': return json_(aiPlan_(b.text, b.today, b.day, b.later));
       case 'photo.add': return json_(photoAdd_(b));
       case 'ext.get': return json_(ext_());
       case 'place.find': return json_({ ok: true, place: placeName_(b.gps) });
@@ -397,7 +397,7 @@ const PLAN_PROMPT = `Bạn giúp một người Việt lên kế hoạch. Họ n
 
 tasks: mỗi việc gồm
 - text: bắt đầu bằng động từ, dưới 10 từ, giữ tên người, con số, giờ hẹn nếu có. Ví dụ: "Gọi khách A chốt giá", "Họp nhóm lúc 14h". Không ghi ngày vào text.
-- date: ngày làm, dạng yyyy-mm-dd, tra trong thẻ <lich>. Không nói ngày thì dùng ngày mặc định. "Thứ sáu" là thứ sáu gần nhất sắp tới. Không bao giờ chọn ngày đã qua.
+- date: ngày làm, dạng yyyy-mm-dd, tra trong thẻ <lich>. Không nói ngày thì dùng ngày mặc định. Người kể nói rõ là chưa biết ngày nào làm ("hôm nào rảnh", "lúc nào đó", "chưa biết khi nào", "cho vào hàng đợi") thì để date là "". "Thứ sáu" là thứ sáu gần nhất sắp tới. Không bao giờ chọn ngày đã qua.
 - top: true cho việc quan trọng nhất, người kể nhấn mạnh hoặc ảnh hưởng lớn tới công việc. Mỗi ngày tối đa 3 việc top, việc lặt vặt luôn là false.
 
 notes: những điều đáng nhớ KHÔNG phải việc cần làm, như tâm trạng, giấc ngủ, suy nghĩ; mỗi ý một dòng dưới 12 từ. Không có thì để mảng rỗng.
@@ -414,21 +414,21 @@ function calendar_(today, back, ahead) {
   const WD = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'], near = { '-1': ' (hôm qua)', 0: ' (hôm nay)', 1: ' (ngày mai)', 2: ' (ngày kia)' };
   return '<lich>\n' + Array.from({ length: back + ahead + 1 }, (_, i) => { const n = i - back, d = new Date(Date.parse(today + 'T00:00:00Z') + n * 864e5); return d.toISOString().slice(0, 10) + ' ' + WD[d.getUTCDay()] + (near[n] || ''); }).join('\n') + '\n</lich>\n';
 }
-/** Việc không có chữ thì bỏ, ngày sai hoặc đã qua thì về ngày mặc định, mỗi ngày tối đa 3 việc quan trọng */
-function tasks_(list, today, base) {
+/** later: app có hàng đợi, việc chưa chọn ngày giữ date rỗng. Việc không có chữ thì bỏ, ngày sai hoặc đã qua thì về ngày mặc định, mỗi ngày tối đa 3 việc quan trọng */
+function tasks_(list, today, base, later) {
   const tops = {};
-  return list.map((t) => ({ text: aiLine_(t.text), date: isDate_(t.date) && t.date >= today ? t.date : base, top: !!t.top })).filter((t) => t.text)
-    .map((t) => { if (t.top) { tops[t.date] = (tops[t.date] || 0) + 1; t.top = tops[t.date] <= 3; } return t; });
+  return list.map((t) => ({ text: aiLine_(t.text), date: (later && t.date === '') || (isDate_(t.date) && t.date >= today) ? t.date : base, top: !!t.top })).filter((t) => t.text)
+    .map((t) => { if (t.top && t.date) { tops[t.date] = (tops[t.date] || 0) + 1; t.top = tops[t.date] <= 3; } return t; });
 }
-/** today, day: yyyy-mm-dd. day là ngày mặc định khi lời kể không nói rõ */
-function aiPlan_(text, today, day) {
+/** today, day: yyyy-mm-dd. day là ngày mặc định khi lời kể không nói rõ; rỗng là đang ghi vào hàng đợi */
+function aiPlan_(text, today, day, later) {
   const raw = String(text || '').trim(), str = { type: 'string' };
   if (!isDate_(today)) return { ok: false, error: 'Thiếu ngày hôm nay' };
-  const base = isDate_(day) && day >= today ? day : today;
+  const base = later && day === '' ? '' : isDate_(day) && day >= today ? day : today;
   const schema = obj_({ tasks: { type: 'array', items: obj_({ text: str, date: str, top: { type: 'boolean' } }) }, notes: { type: 'array', items: str } });
-  const r = claude_(raw, PLAN_PROMPT, schema, calendar_(today, 0, 34) + 'Ngày mặc định: ' + base + '\n\n<ke_hoach>\n' + raw + '\n</ke_hoach>');
+  const r = claude_(raw, PLAN_PROMPT, schema, calendar_(today, 0, 34) + 'Ngày mặc định: ' + (base || 'chưa chọn, để date là ""') + '\n\n<ke_hoach>\n' + raw + '\n</ke_hoach>');
   if (!r.ok) return r;
-  const tasks = tasks_(r.data.tasks, today, base);
+  const tasks = tasks_(r.data.tasks, today, base, later);
   const notes = r.data.notes.map(aiLine_).filter(Boolean);
   if (!tasks.length && !notes.length) return { ok: false, error: 'AI không tìm thấy việc nào, hãy nói rõ hơn' };
   return { ok: true, tasks, notes };
@@ -445,7 +445,7 @@ Xếp theo thứ tự thời gian. Việc không có giờ chỉ đưa vào khi 
 
 2. tasks: việc ĐỊNH làm, chưa làm. Mỗi việc gồm:
 - text: bắt đầu bằng động từ, dưới 10 từ, giữ tên người, con số, giờ hẹn. Không ghi ngày vào text.
-- date: ngày định làm, tra trong <lich>. "Thứ sáu" là thứ sáu gần nhất sắp tới. Không nói ngày thì dùng ngày mặc định cho việc định làm.
+- date: ngày định làm, tra trong <lich>. "Thứ sáu" là thứ sáu gần nhất sắp tới. Không nói ngày thì dùng ngày mặc định cho việc định làm. Người kể nói rõ là chưa biết ngày nào làm ("hôm nào rảnh", "lúc nào đó", "chưa biết khi nào", "cho vào hàng đợi") thì để date là "".
 - top: true cho việc quan trọng nhất, mỗi ngày tối đa 3 việc; việc lặt vặt là false.
 Hẹn trong tương lai có giờ cũng là tasks, không phải timeline.
 
@@ -490,7 +490,7 @@ function aiAll_(b) {
   const hm = (v) => { const m = /^(\d{1,2}):(\d\d)$/.exec(String(v || '').trim()), h = m && Number(m[1]) % 24; return m && Number(m[1]) <= 24 && Number(m[2]) < 60 ? ('0' + h).slice(-2) + ':' + m[2] : ''; };
   const first = new Date(Date.parse(today) - back * 864e5).toISOString().slice(0, 10);
   const timeline = r.data.timeline.map((t) => ({ date: isDate_(t.date) && t.date >= first ? t.date : day, start: hm(t.start), end: hm(t.start) ? hm(t.end) : '', text: aiLine_(t.text) })).filter((t) => t.text);
-  const tasks = tasks_(r.data.tasks, today, base), done = [...new Set(r.data.done)].filter((n) => n >= 1 && n <= open.length).map((n) => n - 1), options = aiOptions_(r.data.journal);
+  const tasks = tasks_(r.data.tasks, today, base, b.later), done = [...new Set(r.data.done)].filter((n) => n >= 1 && n <= open.length).map((n) => n - 1), options = aiOptions_(r.data.journal);
   if (!timeline.length && !tasks.length && !done.length && !options.some((o) => AI_GROUPS.some((g) => o[g]))) return { ok: false, error: 'AI không tìm thấy ý nào, hãy viết thêm' };
   return { ok: true, timeline, tasks, done, options };
 }
