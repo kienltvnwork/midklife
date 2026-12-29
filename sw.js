@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn giao diện để mở được khi mất mạng. Dữ liệu nhật ký không đi qua đây.
-const VERSION = 'mkl-v5';
+const VERSION = 'mkl-v6';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {

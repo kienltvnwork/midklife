@@ -343,10 +343,10 @@ function here(b) {
   }, () => { b.disabled = false; toast('Chưa được phép lấy vị trí'); }, { enableHighAccuracy: true, timeout: 15000 });
 }
 
-/* ---------- Kéo quá ảnh cuối thì sang ngày trước ---------- */
+/* ---------- Kéo quá mép dãy ảnh thì sang ngày khác ---------- */
 const dayLabel = (k) => (k >= addDays(today(), -1) ? dayName(k) : `${dayName(k)} ${dm(k)}`);
-/** Ngày nằm sau mép dãy ảnh: quá ảnh cuối (1) là ngày trước đó, quá ảnh đầu (-1) là ngày kế tiếp */
-const beyond = (k, dir) => (dir > 0 ? addDays(k, -1) : k < today() ? addDays(k, 1) : '');
+/** Ngày nằm ngoài mép dãy ảnh, xếp theo thời gian: bên trái (-1) là ngày trước đó, bên phải (1) là ngày kế tiếp */
+const beyond = (k, dir) => (dir < 0 ? addDays(k, -1) : k < today() ? addDays(k, 1) : '');
 function goDay(k, dir) {
   if (!k) return;
   const inAlbum = !$('#viewer').hidden, list = photos(k);

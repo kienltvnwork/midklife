@@ -21,7 +21,7 @@ Giá 0,10 USD / 1 triệu token vào và 0,50 USD / 1 triệu token ra (xem ngà
 
 ## Cách hoạt động
 - Ô viết có nút cho 5 nhóm để tự gõ từng ý, không cần AI. Dùng cả hai thì ý tự gõ được giữ nguyên trong mọi bản AI đưa ra.
-- Kéo quá ảnh cuối thì sang ngày hôm trước, kéo quá ảnh đầu thì sang ngày kế tiếp.
+- Kéo quá ảnh đầu (bên trái) thì sang ngày hôm trước, kéo quá ảnh cuối thì sang ngày kế tiếp.
 - Ảnh: app đọc giờ chụp và tọa độ có sẵn trong ảnh, máy chủ đổi tọa độ thành tên địa điểm bằng dịch vụ Maps của Google. Cả hai đều sửa được; ảnh không có sẵn thì lấy giờ của file.
 - Tab Nhật ký có 4 dạng xem: danh sách theo ngày, bảng theo cột, gom theo nhóm và lịch tháng. App nhớ dạng xem chọn lần cuối.
 - Bản rút gọn và bản gốc nằm ở tab **Nhật ký** trong Sheet. Tab **Ghi chép** là dữ liệu kiểu cũ, app vẫn hiện nhưng không ghi thêm.
