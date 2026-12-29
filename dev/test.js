@@ -26,6 +26,22 @@ assert.equal(Buffer.from(call({ action: 'photo.get', token, id: 'photo-0001' }).
 sync({ t: 'delete', table: 'Ảnh', id: 'photo-0001' }); assert.equal(get()['Ảnh'].length, 0); assert(Object.values(be.files)[0].trashed);
 for (let i = 0; i < 1100; i += 200) sync(...Array.from({ length: 200 }, (_, j) => up('Ghi chép', { id: 'n' + (i + j), date: '2026-12-29', text: 't' })));
 assert.equal(get()['Ghi chép'].length, 1201, 'vượt 1000 dòng vẫn ghi được');
+// Nhật ký + AI
+delete be.sheets['Nhật ký']; assert.deepEqual(get()['Nhật ký'], [], 'thiếu tab thì tự tạo');
+assert.equal(be.sheets['Nhật ký'].raw.rows[0][7], 'Bản gốc');
+sync(up('Nhật ký', { id: 'j1', date: '2026-12-29', slot: 'Tối', plus: 'a\nb', raw: '=dài '.repeat(6000) }));
+let j = get()['Nhật ký'][0]; assert.equal(j.plus, 'a\nb'); assert.equal(j.raw.length, 30000, 'bản gốc dài không bị cắt');
+const clean = (text = 'Họp xong sớm. Lướt điện thoại 1 tiếng. Bài học là ngủ sớm.') => call({ action: 'ai.clean', token, text, slot: 'Tối' });
+assert.match(clean().error, /ANTHROPIC_API_KEY/); be.props.ANTHROPIC_API_KEY = 'k';
+assert.equal(call({ action: 'ai.clean', text: 'x' }).auth, false, 'AI cũng cần PIN');
+let a = clean(); assert.equal(a.options.length, 3); assert.equal(a.options[2].minus, 'Lướt điện thoại 1 tiếng'); assert.equal(a.options[2].main, '');
+assert.equal(be.ai.last.body.model, 'claude-haiku-5-5'); assert.equal(be.ai.last.body.output_config.format.schema.additionalProperties, false);
+assert.equal(clean(' ').ok, false); assert.equal(clean('x'.repeat(45001)).ok, false);
+for (const [code, body, re] of [[401, {}, /API key/], [400, { error: { message: 'Your credit balance is too low' } }, /hết tiền/], [529, {}, /bận/], [200, { stop_reason: 'refusal', content: [] }, /từ chối/], [200, { stop_reason: 'max_tokens', content: [] }, /chưa viết xong/]]) {
+  be.ai.reply = { code, body }; assert.match(clean().error, re);
+}
+be.ai.reply = null; be.props.AI_COUNT = be.props.AI_COUNT.replace(/:.*/, ':60'); assert.match(clean().error, /60 lần/);
+be.props.AI_COUNT = '2000-01-01:60'; assert(clean().ok, 'sang ngày mới thì đếm lại');
 const t2 = call({ action: 'changePin', token, oldPin: '135790', newPin: '246801' }).token; assert(t2);
 assert.equal(call({ action: 'bootstrap', token }).auth, false, 'token cũ hết hiệu lực'); assert(call({ action: 'bootstrap', token: t2 }).ok);
 for (let i = 0; i < 5; i++) assert.equal(call({ action: 'login', pin: '000000' }).ok, false);

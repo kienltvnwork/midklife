@@ -1,6 +1,9 @@
 // Máy chủ thử trên máy: phục vụ web và chạy đúng backend/Code.js với Google Sheet/Drive giả lập trong bộ nhớ.
 // Chạy: node dev/server.js  → http://localhost:5180
+//   --demo  thêm dữ liệu mẫu    --ai  gọi Claude thật (hỏi API key, chỉ giữ trong bộ nhớ)
 const http = require('http'), fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
+const PORT = Number(process.env.PORT) || 5180;
+const { execFileSync } = require('child_process'), demo = require('./demo.js');
 const ROOT = path.join(__dirname, '..');
 
 function makeBackend() {
@@ -28,7 +31,26 @@ function makeBackend() {
   const folder = (name) => { const id = crypto.randomUUID(), kids = {}; return (folders[id] = {
     getId: () => id, getFoldersByName: (n) => ({ hasNext: () => !!kids[n], next: () => kids[n] }), createFolder: (n) => (kids[n] = folder(n)),
     createFile: (blob) => { const fid = crypto.randomUUID(); return (files[fid] = { getId: () => fid, getUrl: () => 'https://drive.google.com/', getBlob: () => blob, trashed: false, setTrashed(v) { this.trashed = v; } }); } }); };
+  // Claude giả lập: chia câu theo vài từ khóa, chỉ để thử giao diện
+  const ai = { last: null, reply: null, live: false };
+  const realClaude = (url, o) => { // Apps Script gọi đồng bộ nên dùng curl; key đi qua stdin, không lộ trong danh sách tiến trình
+    const q = (v) => '"' + String(v).replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n') + '"';
+    const cfg = [['url', url], ['header', 'content-type: application/json'], ...Object.entries(o.headers).map(([k, v]) => ['header', k + ': ' + v]), ['data-raw', o.payload], ['write-out', '\n%{http_code}']];
+    const out = execFileSync('curl', ['-sS', '--max-time', '90', '-K', '-'], { input: cfg.map(([k, v]) => k + ' = ' + q(v)).join('\n'), encoding: 'utf8', maxBuffer: 1e7 }), i = out.lastIndexOf('\n');
+    const text = out.slice(0, i), code = Number(out.slice(i + 1));
+    try { console.log('Claude', code, JSON.stringify(JSON.parse(text).usage || {})); } catch (e) { /* bỏ qua */ }
+    return { getResponseCode: () => code, getContentText: () => text };
+  };
+  const fakeClaude = (body) => {
+    const raw = body.messages[0].content.replace(/^[^]*<nhat_ky>|<\/nhat_ky>[^]*$/g, '');
+    if (raw.trim() === demo.RAW) return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(demo.SAMPLE) }] };
+    const g = { main: [], plus: [], minus: [], lesson: [] };
+    raw.split(/[.\n]+/).map((x) => x.trim()).filter(Boolean).forEach((x) => g[/bài học|lần sau|rút ra/i.test(x) ? 'lesson' : /lướt|trì hoãn|chưa|muộn/i.test(x) ? 'minus' : /vui|tốt|xong/i.test(x) ? 'plus' : 'main'].push(x));
+    const cut = (n, w) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.slice(0, n).map((x) => x.split(' ').slice(0, w).join(' '))]));
+    return { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ short: cut(1, 7), medium: cut(3, 14), full: cut(99, 99) }) }] };
+  };
   const ctx = {
+    UrlFetchApp: { fetch: (url, o) => { ai.last = { url, headers: o.headers, body: JSON.parse(o.payload) }; if (ai.live) return realClaude(url, o); const r = ai.reply || { code: 200, body: fakeClaude(ai.last.body) }; return { getResponseCode: () => r.code, getContentText: () => JSON.stringify(r.body) }; } },
     console, Date, Math, JSON,
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); }, setProperties: (o) => Object.assign(props, o) }) },
     SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => ss, flush() {} },
@@ -36,7 +58,7 @@ function makeBackend() {
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ t, setMimeType() { return this; } }) },
     Utilities: {
-      DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, getUuid: () => crypto.randomUUID(),
+      DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, getUuid: () => crypto.randomUUID(), sleep() {},
       computeDigest: (_, s) => crypto.createHash('sha256').update(s).digest(), computeHmacSha256Signature: (s, k) => crypto.createHmac('sha256', k).update(s).digest(),
       base64Encode: (b) => Buffer.from(b).toString('base64'), base64EncodeWebSafe: (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       base64Decode: (s) => Buffer.from(s, 'base64'), newBlob: (bytes, type, name) => ({ getBytes: () => bytes, name }),
@@ -45,12 +67,19 @@ function makeBackend() {
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'backend/Code.js'), 'utf8'), ctx);
-  return { ctx, props, sheets, files, call: (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).t) };
+  return { ctx, props, sheets, files, ai, call: (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).t) };
 }
 module.exports = { makeBackend };
 
-if (require.main === module) {
-  const be = makeBackend(); be.ctx.setup();
+const askKey = () => new Promise((ok) => {
+  const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  rl.question('Dán API key của Claude rồi bấm Enter (chữ không hiện ra): ', (v) => { rl.close(); console.log(); ok(v.trim()); });
+  rl._writeToOutput = () => {};
+});
+if (require.main === module) (async () => {
+  const be = makeBackend(); be.ctx.setup(); be.props.ANTHROPIC_API_KEY = 'gia-lap';
+  if (process.argv.includes('--demo')) demo.seed(be);
+  if (process.argv.includes('--ai')) { be.props.ANTHROPIC_API_KEY = await askKey(); be.ai.live = true; }
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
   http.createServer((req, res) => {
     if (req.method === 'POST') {
@@ -62,5 +91,5 @@ if (require.main === module) {
     if (!f.startsWith(ROOT + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.statusCode = 404; return res.end(); }
     res.setHeader('Content-Type', (TYPES[path.extname(f)] || 'application/octet-stream') + '; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store'); fs.createReadStream(f).pipe(res);
-  }).listen(5180, '127.0.0.1', () => console.log('http://localhost:5180'));
-}
+  }).listen(PORT, '127.0.0.1', () => console.log('http://localhost:' + PORT));
+})();

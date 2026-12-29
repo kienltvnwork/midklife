@@ -20,12 +20,12 @@ const BACKFILL = 2;
 const canEdit = (k) => k <= today() && k >= addDays(today(), -BACKFILL);
 
 // ---------- Dữ liệu ----------
-const T_DAY = 'Ngày', T_ENTRY = 'Ghi chép', T_PHOTO = 'Ảnh';
-const DB = { [T_DAY]: [], [T_ENTRY]: [], [T_PHOTO]: [] };
+const T_DAY = 'Ngày', T_ENTRY = 'Ghi chép', T_PHOTO = 'Ảnh', T_JOURNAL = 'Nhật ký';
+const DB = { [T_DAY]: [], [T_ENTRY]: [], [T_PHOTO]: [], [T_JOURNAL]: [] };
 const META = Object.assign({ sheetUrl: '', folderUrl: '', lastSync: '' }, LS.get('meta', {}));
 let QUEUE = LS.get('queue', []);
 
-function applyData(d) { for (const t of Object.keys(DB)) DB[t] = (d[t] || []).filter((r) => r.id && (t === T_DAY || r.date)); }
+function applyData(d) { for (const t of Object.keys(DB)) if (d[t]) DB[t] = d[t].filter((r) => r.id && (t === T_DAY || r.date)); }
 applyData(LS.get('data', {}));
 
 function persist() {

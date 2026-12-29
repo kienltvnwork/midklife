@@ -9,26 +9,32 @@ const IC = {
   plus: svg('<path d="M12 5v14M5 12h14"/>'), gear: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
   left: svg('<path d="m14 6-6 6 6 6"/>'), right: svg('<path d="m10 6 6 6-6 6"/>'), close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
-  trash: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'), back: svg('<path d="M20 6H9l-6 6 6 6h11zM12 9.5l5 5M17 9.5l-5 5"/>'),
+  trash: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'), list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'), table: svg('<path d="M4 5h16v14H4zM4 10h16M10 5v14M15 5v14"/>'),
+  group: svg('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), cal: svg('<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'),
+  spark: svg('<path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5v5M16 18h5"/>'), back: svg('<path d="M20 6H9l-6 6 6 6h11zM12 9.5l5 5M17 9.5l-5 5"/>'),
 };
-const KINDS = {
-  'Điểm cộng': { c: 'plus', ask: 'Hôm nay bạn làm được gì?' },
-  'Điểm trừ': { c: 'minus', ask: 'Điều gì chưa tốt, chưa làm được?' },
-  'Lãng phí': { c: 'waste', ask: 'Vì sao lại thế? (không bắt buộc)' },
-  'Bài học': { c: 'lesson', ask: 'Bạn rút ra điều gì?' },
-  'Ghi nhanh': { c: 'note', ask: 'Đang nghĩ gì, đang làm gì?' },
-};
-const AREAS = ['Sức khỏe', 'Công việc', 'Học tập', 'Mối quan hệ', 'Tinh thần'];
-const WASTES = ['Lướt điện thoại', 'Trì hoãn', 'Việc không nên làm', 'Khác'];
-const ENERGY = ['Cạn kiệt', 'Mệt', 'Bình thường', 'Khỏe', 'Sung sức'];
-const MINS = [15, 30, 60, 90, 120];
+const GROUPS = { main: ['Việc chính', 'note'], plus: ['Điểm cộng', 'plus'], minus: ['Điểm trừ', 'minus'], lesson: ['Bài học', 'lesson'] };
+const GKEYS = Object.keys(GROUPS);
+const STYLES = ['Siêu gọn', 'Vừa đủ', 'Đầy đủ'];
+const OLD_KINDS = { 'Điểm cộng': 'plus', 'Điểm trừ': 'minus', 'Lãng phí': 'minus', 'Bài học': 'lesson', 'Ghi nhanh': 'main' }; // ghi chép kiểu đợt 1
 
-const st = { tab: 'today', date: today(), seenToday: today(), kind: '', area: '', q: '', limit: 14, locked: true };
+const st = { tab: 'today', date: today(), seenToday: today(), week: 0, month: 0, pick: '', view: LS.get('view', 'list'), q: '', limit: 14, locked: true };
 const fmt = (k, o) => new Intl.DateTimeFormat('vi-VN', o).format(toDate(k));
 const dayName = (k) => (k === today() ? 'Hôm nay' : k === addDays(today(), -1) ? 'Hôm qua' : fmt(k, { weekday: 'long' }));
 const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const dur = (m) => (m < 60 ? `${m} phút` : `${Math.floor(m / 60)} giờ${m % 60 ? ' ' + (m % 60) : ''}`);
-const wasted = (k) => entries(k).reduce((s, e) => s + (e.kind === 'Lãng phí' ? Number(e.minutes) || 0 : 0), 0);
+const lines = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean);
+const journal = (k) => DB[T_JOURNAL].filter((e) => e.date === k).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+const condensed = (o) => GKEYS.some((g) => lines(o[g]).length);
+/** Dữ liệu kiểu đợt 1 (3 việc, ghi chép theo loại) đọc thành cùng dạng gạch đầu dòng */
+function oldGroups(k) {
+  const d = day(k), o = { main: [], plus: [], minus: [], lesson: [] };
+  [1, 2, 3].forEach((i) => { if (d['p' + i]) o.main.push((d[`p${i}done`] ? 'Xong: ' : 'Định ') + d['p' + i]); });
+  entries(k).forEach((e) => { const t = [e.wasteType, e.minutes ? dur(e.minutes) : '', lines(e.text).join(' ')].filter(Boolean).join(', '); if (t) o[OLD_KINDS[e.kind] || 'main'].push(t); });
+  if (d.note) o.main.push(...lines(d.note));
+  return Object.fromEntries(GKEYS.map((g) => [g, o[g].join('\n')]));
+}
+const groupsHtml = (o) => GKEYS.filter((g) => lines(o[g]).length).map((g) => `<div class="grp ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3><ul>${lines(o[g]).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('');
 
 let toastTimer, undo = null;
 function toast(msg, undoFn) {
@@ -57,10 +63,10 @@ function renderTop() {
 function render() {
   renderTop();
   $('#tabs').innerHTML = `<button data-a="tab" data-v="today" ${st.tab === 'today' ? 'aria-current="page"' : ''}>${IC.sun}Hôm nay</button>
-    <button class="fab" data-a="quick" aria-label="Ghi nhanh">${IC.plus}</button>
+    <button class="fab" data-a="quick" aria-label="Viết nhật ký">${IC.plus}</button>
     <button data-a="tab" data-v="log" ${st.tab === 'log' ? 'aria-current="page"' : ''}>${IC.book}Nhật ký</button>`;
   $('#view').innerHTML = st.tab === 'today' ? viewToday() : viewLog();
-  loadImages($('#view'));
+  $('#view').classList.toggle('wide', st.tab === 'log' && st.view === 'table'); loadImages($('#view'));
 }
 function loadImages(root) {
   for (const img of $$('img[data-photo]', root)) {
@@ -76,38 +82,37 @@ function sky(k, d) {
   const t = k < today() ? 1 : h < 5 ? (h < NIGHT_HOURS ? 1 : 0) : Math.min(1, (h - 5) / 17);
   const a = Math.PI * (1 - t), x = 160 + 118 * Math.cos(a), y = 122 - 92 * Math.sin(a);
   const edit = canEdit(k), eve = k < today() || h >= 17 || h < NIGHT_HOURS;
-  const foot = (side, label, done, main) => `<button class="foot ${done ? 'done' : ''} ${main ? 'main' : ''}" data-a="${side}" ${edit ? '' : 'disabled'}>
+  const at = (slot, old) => journal(k).find((e) => e.slot === slot)?.createdAt || old, am = at('Sáng', d.amAt), pm = at('Tối', d.pmAt);
+  const foot = (label, done, main) => `<button class="foot ${done ? 'done' : ''} ${main ? 'main' : ''}" data-a="checkin" data-v="${label}" ${edit ? '' : 'disabled'}>
       <span>${label}</span><b>${done ? `${IC.check}${hm(done)}` : edit ? 'Check-in' : 'Bỏ lỡ'}</b></button>`;
-  const line = d.score ? `<strong>${esc(d.score)}</strong><small>/10</small>` : d.energy ? `<em>${esc(ENERGY[d.energy - 1])}</em>` : `<em>${k === today() ? 'Ngày mới' : 'Chưa chấm'}</em>`;
+  const line = d.score ? `<strong>${esc(d.score)}</strong><small>/10</small>` : `<em>${k === today() ? 'Ngày mới' : 'Chưa chấm'}</em>`;
   return `<section class="sky">
     <svg viewBox="0 0 320 128" aria-hidden="true"><path class="arc" d="M42 122A118 92 0 0 1 278 122"/><path class="arc on" pathLength="100" style="stroke-dasharray:${(t * 100).toFixed(1)} 200" d="M42 122A118 92 0 0 1 278 122"/>
       <circle class="glow" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="22"/><circle class="sun" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10"/></svg>
     <div class="mid">${line}</div>
-    <div class="feet">${foot('morning', 'Sáng', d.amAt, !eve && !d.amAt)}${foot('evening', 'Tối', d.pmAt, eve && !d.pmAt)}</div></section>`;
+    <div class="feet">${foot('Sáng', am, !eve && !am)}${foot('Tối', pm, eve && !pm)}</div></section>`;
 }
-function tasks(k, d) {
-  const list = [1, 2, 3].filter((i) => d['p' + i]);
-  return list.map((i) => `<button class="task ${d[`p${i}done`] ? 'done' : ''}" data-a="task" data-i="${i}" data-k="${k}" aria-pressed="${!!d[`p${i}done`]}" ${canEdit(k) ? '' : 'disabled'}><i>${IC.check}</i><span>${esc(d['p' + i])}</span></button>`).join('');
+function card(e) {
+  const body = condensed(e) ? groupsHtml(e) : `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`;
+  return `<article class="jr" data-a="openj" data-id="${esc(e.id)}"><button data-a="openj" data-id="${esc(e.id)}"><b>${esc(e.slot || 'Ghi thêm')}</b><span>${hm(e.createdAt)}</span>${IC.right}</button>${body}</article>`;
 }
-function entryRow(e) {
-  const meta = [e.kind === 'Lãng phí' ? e.wasteType : '', e.minutes ? dur(e.minutes) : '', e.area].filter(Boolean).join(' · ');
-  return `<button class="entry ${KINDS[e.kind]?.c || 'note'}" data-a="edit" data-id="${esc(e.id)}" ${canEdit(e.date) ? '' : 'disabled'}>
-    <i></i><span><small>${esc(e.kind)}${meta ? ' · ' + esc(meta) : ''}</small>${e.text ? `<span class="tx">${esc(e.text)}</span>` : ''}</span></button>`;
+/** Mọi thứ của một ngày, gộp theo nhóm */
+function dayGroups(k) {
+  const all = [oldGroups(k), ...journal(k)];
+  return Object.fromEntries(GKEYS.map((g) => [g, all.flatMap((o) => lines(o[g])).join('\n')]));
 }
 function viewToday() {
-  const k = st.date, d = day(k), y = addDays(k, -1), list = entries(k), pics = photos(k), t = tasks(k, d), w = wasted(k);
-  const lessons = entries(y).filter((e) => e.kind === 'Bài học');
+  const k = st.date, d = day(k), list = journal(k), pics = photos(k), old = oldGroups(k), edit = canEdit(k);
+  const lessons = lines(dayGroups(addDays(k, -1)).lesson);
   return `<div class="datebar"><button class="ico" data-a="shift" data-v="-1" aria-label="Ngày trước">${IC.left}</button>
       <h1>${esc(dayName(k))}<small>${esc(fmt(k, { day: 'numeric', month: 'long', year: 'numeric' }))}</small></h1>
       <button class="ico" data-a="shift" data-v="1" aria-label="Ngày sau" ${k >= today() ? 'disabled' : ''}>${IC.right}</button></div>
     ${sky(k, d)}
-    ${canEdit(k) ? '' : `<p class="hint">Chỉ điền bù được trong ${BACKFILL} ngày, nên ngày này chỉ để xem.</p>`}
-    ${lessons.length ? `<section><h2>Bài học hôm trước</h2>${lessons.map((e) => `<blockquote>${esc(e.text)}</blockquote>`).join('')}</section>` : ''}
-    ${t ? `<section><h2>Việc quan trọng</h2>${t}</section>` : ''}
-    <section><h2>Ghi chép${w ? `<span class="wtag">Lãng phí ${dur(w)}</span>` : ''}</h2>
-      ${list.map(entryRow).join('') || `<p class="empty">${canEdit(k) ? 'Chưa có gì. Bấm nút + để ghi điều vừa xảy ra.' : 'Không có ghi chép.'}</p>`}
-      ${d.note ? `<blockquote>${esc(d.note)}</blockquote>` : ''}</section>
-    ${pics.length || canEdit(k) ? `<section><h2>Ảnh</h2>${strip(pics)}${canEdit(k) ? `<button class="ghost" data-a="addphoto" data-k="${k}">${IC.cam}Thêm ảnh</button>` : ''}</section>` : ''}
+    ${edit ? '' : `<p class="hint">Chỉ viết bù được trong ${BACKFILL} ngày, nên ngày này chỉ để xem.</p>`}
+    ${lessons.length ? `<section><h2>Bài học hôm trước</h2><blockquote>${lessons.map(esc).join('<br>')}</blockquote></section>` : ''}
+    <section><h2>Nhật ký</h2>${list.map(card).join('')}${condensed(old) ? `<article class="jr">${groupsHtml(old)}</article>` : ''}
+      ${list.length || condensed(old) ? '' : `<p class="empty">${edit ? 'Chưa có gì. Chạm Check-in hoặc nút + rồi cứ nói thoải mái.' : 'Không có ghi chép.'}</p>`}</section>
+    ${pics.length || edit ? `<section><h2>Ảnh</h2>${strip(pics)}${edit ? `<button class="ghost" data-a="addphoto" data-k="${k}">${IC.cam}Thêm ảnh</button>` : ''}</section>` : ''}
     ${installHint()}`;
 }
 function installHint() {
@@ -117,123 +122,142 @@ function installHint() {
   return `<aside class="install"><span>Để chạy toàn màn hình: ${ios ? 'mở bằng Safari → Chia sẻ → <b>Thêm vào MH chính</b>' : 'Chrome → ⋮ → <b>Thêm vào màn hình chính</b>'}.</span><button class="ico" data-a="noinstall" aria-label="Ẩn hướng dẫn">${IC.close}</button></aside>`;
 }
 
-/* ---------- Nhật ký ---------- */
-function logList() {
-  const q = st.q.trim().toLowerCase(), filter = q || st.kind || st.area;
-  const hit = (e) => (!st.kind || e.kind === st.kind) && (!st.area || e.area === st.area) && (!q || (e.text + ' ' + e.wasteType).toLowerCase().includes(q));
-  const byDay = new Map();
-  const at = (k) => byDay.get(k) || byDay.set(k, []).get(k);
-  DB[T_ENTRY].filter(hit).forEach((e) => at(e.date).push(e));
-  if (!filter) { DB[T_DAY].forEach((d) => at(d.id)); DB[T_PHOTO].forEach((p) => at(p.date)); PENDING.forEach((p) => at(p.date)); }
-  const keys = [...byDay.keys()].sort().reverse();
-  if (!keys.length) return `<p class="empty">${filter ? 'Không có ghi chép nào khớp.' : 'Nhật ký còn trống. Check-in hôm nay để bắt đầu.'}</p>`;
-  return keys.slice(0, st.limit).map((k) => {
-    const d = day(k), w = wasted(k);
-    return `<section class="lday"><button class="lhead" data-a="open" data-k="${k}"><h2>${esc(dayName(k))}<small>${k.slice(8)}/${k.slice(5, 7)}</small></h2>
-      <span>${w ? `<span class="wtag">${dur(w)}</span>` : ''}${d.score ? `<b class="score">${esc(d.score)}</b>` : ''}</span></button>
-      ${filter ? '' : [1, 2, 3].filter((i) => d['p' + i]).map((i) => `<p class="ptask ${d[`p${i}done`] ? 'done' : ''}">${d[`p${i}done`] ? '✓' : '○'} ${esc(d['p' + i])}</p>`).join('')}
-      ${byDay.get(k).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).map(entryRow).join('')}
-      ${!filter && d.note ? `<blockquote>${esc(d.note)}</blockquote>` : ''}${filter ? '' : strip(photos(k))}</section>`;
-  }).join('') + (keys.length > st.limit ? '<button class="ghost" data-a="more">Xem thêm ngày cũ</button>' : '');
+/* ---------- Nhật ký tổng ---------- */
+const weekStart = (n) => { const t = today(); return addDays(t, -((toDate(t).getDay() + 6) % 7) + n * 7); };
+const dm = (k) => `${+k.slice(8)}/${+k.slice(5, 7)}`;
+function dayBlock(k) {
+  const g = dayGroups(k), raws = rawsOf(k);
+  return `<section class="lday"><button class="lhead" data-a="open" data-k="${k}"><h2>${esc(dayName(k))}<small>${dm(k)}</small></h2>${scoreTag(k)}</button>
+    ${groupsHtml(g)}${raws.map((e) => `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`).join('')}${strip(photos(k))}</section>`;
 }
-const chips = (list, cur, a) => `<div class="chips">${list.map((v) => `<button type="button" data-a="${a}" data-v="${esc(v)}" aria-pressed="${v === cur}">${esc(v)}</button>`).join('')}</div>`;
+const VIEWS = { list: 'Danh sách', table: 'Bảng', group: 'Theo nhóm', cal: 'Lịch' };
+const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], wd = (k) => WD[toDate(k).getDay()];
+const COLS = ['plus', 'minus', 'lesson', 'main']; // thứ tự cột: điều cần nhìn trước nằm bên trái
+const rawsOf = (k) => journal(k).filter((e) => !condensed(e));
+const bullets = (t) => `<ul>${lines(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+const scoreTag = (k) => (day(k).score ? `<b class="score">${esc(day(k).score)}</b>` : '');
+function tableOf(days) {
+  return `<div class="tblwrap" tabindex="0" role="region" aria-label="Bảng nhật ký, kéo ngang để xem thêm cột"><table class="tbl"><thead><tr><th scope="col">Ngày</th>${COLS.map((g) => `<th scope="col" class="${GROUPS[g][1]}">${GROUPS[g][0]}</th>`).join('')}</tr></thead>
+    <tbody>${days.map((k) => { const o = dayGroups(k); return `<tr><th scope="row"><button data-a="open" data-k="${k}" aria-label="Mở ngày ${dm(k)}">${wd(k)}<small>${dm(k)}</small>${scoreTag(k)}</button></th>
+      ${COLS.map((g) => `<td class="grp ${GROUPS[g][1]}">${bullets(o[g])}${g === 'main' ? rawsOf(k).map((e) => `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`).join('') : ''}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+}
+function groupsOf(days) {
+  return COLS.map((g) => {
+    const items = days.flatMap((k) => lines(dayGroups(k)[g]).map((x) => [k, x]));
+    return items.length ? `<section class="gsec ${GROUPS[g][1]}"><h2>${GROUPS[g][0]}<small>${items.length}</small></h2>${items.map(([k, x], i) => `<button data-a="open" data-k="${k}"><b>${i && items[i - 1][0] === k ? '' : wd(k)}</b><span>${esc(x)}</span></button>`).join('')}</section>` : '';
+  }).join('');
+}
+const navbar = (a, title, sub, off, unit) => `<div class="week"><button class="ico" data-a="${a}" data-v="-1" aria-label="${unit} trước">${IC.left}</button><p>${title}<small>${sub}</small></p>
+  <button class="ico" data-a="${a}" data-v="1" aria-label="${unit} sau" ${off >= 0 ? 'disabled' : ''}>${IC.right}</button></div>`;
+function summary(days) {
+  const sc = days.map((k) => Number(day(k).score)).filter(Boolean);
+  return `${days.length} ngày có ghi${sc.length ? `, điểm trung bình ${(sc.reduce((a, b) => a + b, 0) / sc.length).toFixed(1).replace('.', ',')}` : ''}`;
+}
+function monthView() {
+  const t = toDate(today()), first = new Date(t.getFullYear(), t.getMonth() + st.month, 1), n = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const keys = Array.from({ length: n }, (_, i) => addDays(dkey(first), i)), used = keys.filter(hasDay);
+  const sel = keys.includes(st.pick) ? st.pick : used[used.length - 1] || '';
+  return navbar('month', `<b>Tháng ${first.getMonth() + 1}</b> ${first.getFullYear()}`, summary(used), st.month, 'Tháng') + `
+    <div class="cal">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<i>${WD[i]}</i>`).join('')}${'<span></span>'.repeat((first.getDay() + 6) % 7)}${keys.map((k) => {
+    const d = day(k), o = dayGroups(k), has = used.includes(k);
+    return `<button data-a="calday" data-k="${k}" ${has ? '' : 'disabled'} aria-pressed="${k === sel}" class="${k === today() ? 'now' : ''}" style="--s:${(Number(d.score) || 0) * 6}%" aria-label="Ngày ${dm(k)}${d.score ? `, ${esc(d.score)} điểm` : ''}">
+      <small>${+k.slice(8)}</small><b>${esc(d.score || '')}</b><span>${COLS.filter((g) => o[g]).map((g) => `<em class="${GROUPS[g][1]}"></em>`).join('')}</span></button>`;
+  }).join('')}</div>${sel ? dayBlock(sel) : '<p class="empty">Tháng này chưa có gì.</p>'}`;
+}
+const hasDay = (k) => journal(k).length || condensed(oldGroups(k)) || day(k).score || photos(k).length;
+function logList() {
+  const q = st.q.trim().toLowerCase();
+  if (q) {
+    const keys = [...new Set([T_DAY, T_ENTRY, T_JOURNAL].flatMap((t) => DB[t].map((r) => r.date || r.id)))].sort().reverse()
+      .filter((k) => (Object.values(dayGroups(k)).join('\n') + journal(k).map((e) => e.raw).join('\n')).toLowerCase().includes(q));
+    return keys.length ? (st.view === 'table' ? tableOf(keys.slice(0, st.limit)) : keys.slice(0, st.limit).map(dayBlock).join('')) + (keys.length > st.limit ? '<button class="ghost" data-a="more">Xem thêm ngày cũ</button>' : '') : '<p class="empty">Không có ngày nào khớp.</p>';
+  }
+  if (st.view === 'cal') return monthView();
+  const from = weekStart(st.week), days = Array.from({ length: 7 }, (_, i) => addDays(from, i)).filter(hasDay);
+  const name = st.week === 0 ? 'Tuần này' : st.week === -1 ? 'Tuần trước' : 'Tuần';
+  const show = { table: tableOf, group: groupsOf }[st.view] || ((l) => l.map(dayBlock).join(''));
+  return navbar('week', `<b>${name}</b> ${dm(from)} – ${dm(addDays(from, 6))}`, summary(days), st.week, 'Tuần') + (days.length ? show(days) || '<p class="empty">Tuần này chưa có ý nào được rút gọn.</p>' : '<p class="empty">Tuần này chưa có gì.</p>');
+}
 function viewLog() {
   return `<div class="datebar"><h1>Nhật ký</h1></div>
-    <input type="search" id="q" placeholder="Tìm trong ghi chép" value="${esc(st.q)}" aria-label="Tìm trong ghi chép">
-    ${chips(Object.keys(KINDS), st.kind, 'fkind')}${chips(AREAS, st.area, 'farea')}<div id="log">${logList()}</div>`;
+    <input type="search" id="q" placeholder="Tìm trong mọi ngày" value="${esc(st.q)}" aria-label="Tìm trong mọi ngày">
+    <div class="views" role="group" aria-label="Dạng xem">${Object.entries(VIEWS).map(([v, n]) => `<button data-a="view" data-v="${v}" aria-pressed="${st.view === v}">${IC[v]}${n}</button>`).join('')}</div><div id="log">${logList()}</div>`;
 }
-
-function paintLog(chip) { // không vẽ lại hàng nút để giữ vị trí cuộn ngang
-  if (chip) $$('button', chip.parentNode).forEach((x) => x.setAttribute('aria-pressed', x === chip && chip.getAttribute('aria-pressed') !== 'true'));
-  $('#log').innerHTML = logList(); loadImages($('#log'));
-}
+function paintLog() { $('#view').classList.toggle('wide', st.view === 'table'); $('#log').innerHTML = logList(); loadImages($('#log')); }
 
 /* ---------- Bảng nhập ---------- */
-let sheet = null; // { type, k, ... }
+let sheet = null; // { type, ... }
 function openSheet(s, title, body, foot = '') {
   sheet = s;
   const el = $('#sheet'); el.setAttribute('aria-label', title);
   el.innerHTML = `<div class="sh"><header><h1>${esc(title)}</h1><button class="ico" data-a="close" aria-label="Đóng">${IC.close}</button></header><div class="body">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}</div>`;
   el.hidden = false; $('#app').inert = true; document.body.classList.add('modal');
-  $$('textarea', el).forEach(grow); loadImages(el);
+  $$('textarea', el).forEach(grow);
 }
 function closeSheet() { sheet = null; $('#sheet').hidden = true; $('#sheet').innerHTML = ''; $('#app').inert = false; document.body.classList.remove('modal'); render(); }
-const grow = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
-const area = (key, ph, val) => `<textarea rows="2" data-draft="${esc(key)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}">${esc(drafts[key] ?? val ?? '')}</textarea>`;
+const grow = (t) => { const b = t.closest('.body'), y = b?.scrollTop; t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; if (b) b.scrollTop = y; };
 const suffix = (k) => (k === today() ? '' : ` · ${dayName(k)}`);
+const PH = { 'Sáng': 'Sáng nay bạn thấy thế nào? Hôm nay định làm gì?', 'Tối': 'Hôm nay có gì? Làm được gì, chưa được gì, học được gì?' };
 
-function openMorning(k) {
-  const d = day(k), y = day(addDays(k, -1));
-  const left = [1, 2, 3].filter((i) => y['p' + i] && !y[`p${i}done`]).map((i) => y['p' + i]);
-  const lessons = entries(addDays(k, -1)).filter((e) => e.kind === 'Bài học');
-  openSheet({ type: 'morning', k, energy: Number(d.energy) || 0 }, 'Check-in sáng' + suffix(k), `
-    ${lessons.length ? `<h2>Nhớ lại hôm trước</h2>${lessons.map((e) => `<blockquote>${esc(e.text)}</blockquote>`).join('')}` : ''}
-    <h2>Năng lượng lúc này</h2><div class="scale five" id="energy"></div>
-    <h2>3 việc quan trọng nhất</h2>
-    ${[1, 2, 3].map((i) => `<div class="pin"><b>${i}</b>${area(`${k}:p${i}`, i === 1 ? 'Việc phải xong bằng được' : 'Việc tiếp theo', d['p' + i])}</div>`).join('')}
-    ${left.length ? `<p class="hint">Chưa xong hôm trước, chạm để mang sang:</p><div class="chips wrap">${left.map((t) => `<button type="button" data-a="carry" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}`,
-  '<button class="primary" data-a="saveam">Bắt đầu ngày</button>');
+/** Mở bài mới (chỉ có k, slot) hoặc bài đã lưu (e) */
+function openJournal(e, k, slot) {
+  const s = { type: 'journal', id: e?.id || '', k: e?.date || k, slot: e ? e.slot : slot };
+  s.draft = s.id || `${s.k}:nk:${s.slot}`;
+  s.raw = drafts[s.draft] ?? e?.raw ?? '';
+  s.groups = e ? Object.fromEntries(GKEYS.map((g) => [g, e[g] || ''])) : {};
+  s.score = Number(day(s.k).score) || 0;
+  paintJournal(s);
+  if (!e) $('#raw').focus();
+}
+function paintJournal(s) {
+  const title = (s.slot ? `Check-in ${s.slot.toLowerCase()}` : 'Ghi thêm') + suffix(s.k), has = condensed(s.groups);
+  if (!canEdit(s.k)) return openSheet(s, title, `${groupsHtml(s.groups)}${s.raw ? `<h2>Bản gốc</h2><p class="raw">${esc(s.raw)}</p>` : ''}`);
+  openSheet(s, title, `
+    ${GKEYS.filter((g) => lines(s.groups[g]).length).map((g) => `<div class="grp edit ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3><textarea rows="1" data-g="${g}" aria-label="${GROUPS[g][0]}, mỗi dòng một ý">${esc(s.groups[g])}</textarea></div>`).join('')}
+    ${has ? '<h2>Bản gốc</h2>' : ''}<textarea id="raw" rows="${has ? 4 : 9}" data-draft="${esc(s.draft)}" placeholder="${esc(PH[s.slot] || 'Vừa có chuyện gì?')}" aria-label="Nội dung nhật ký">${esc(s.raw)}</textarea>
+    ${has ? '' : '<p class="hint">Bấm micro trên bàn phím rồi cứ nói thoải mái, AI sẽ gọn lại giúp.</p>'}
+    ${s.slot === 'Tối' ? '<h2>Chấm điểm ngày này</h2><div class="scale ten" id="score"></div>' : ''}`,
+  `${s.id ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${has ? 'Gọn lại lần nữa' : 'Nhờ AI gọn lại'}</button>`);
   paintScale();
 }
 function paintScale() {
-  const e = $('#energy'), s = $('#score');
-  if (e) e.innerHTML = ENERGY.map((t, i) => `<button type="button" data-a="energy" data-v="${i + 1}" aria-pressed="${sheet.energy === i + 1}"><b>${i + 1}</b>${t}</button>`).join('');
+  const s = $('#score');
   if (s) s.innerHTML = Array.from({ length: 10 }, (_, i) => `<button type="button" data-a="score" data-v="${i + 1}" aria-pressed="${sheet.score === i + 1}">${i + 1}</button>`).join('');
 }
-function openEvening(k) {
-  const d = day(k);
-  sheet = { type: 'evening', k, score: Number(d.score) || 0, areas: {}, waste: { type: '', min: 0 } };
-  openSheet(sheet, 'Check-in tối' + suffix(k), `<div id="ev-tasks"></div>
-    ${['Điểm cộng', 'Điểm trừ', 'Lãng phí', 'Bài học'].map((n) => `<section class="ev" data-kind="${n}"></section>`).join('')}
-    <h2>Ảnh trong ngày</h2><div id="ev-photos"></div><button type="button" class="ghost" data-a="addphoto" data-k="${k}">${IC.cam}Thêm ảnh</button>
-    <h2>Chấm điểm ngày này</h2><div class="scale ten" id="score"></div>
-    <h2>Nhìn lại một câu</h2>${area(`${k}:note`, 'Hôm nay là một ngày thế nào?', d.note)}`,
-  '<button class="primary" data-a="savepm">Khép lại ngày</button>');
-  paintScale(); paintEvening(); $$('#sheet textarea').forEach(grow);
+/** Đọc lại các ô đang gõ vào sheet */
+function readJournal() {
+  if ($('#raw')) sheet.raw = $('#raw').value.trim();
+  $$('#sheet [data-g]').forEach((t) => { sheet.groups[t.dataset.g] = lines(t.value).join('\n'); });
 }
-function paintEvening(only) {
-  const k = sheet.k, t = tasks(k, day(k));
-  $('#ev-tasks').innerHTML = t ? `<h2>Việc quan trọng</h2>${t}` : '';
-  $('#ev-photos').innerHTML = strip(photos(k)); loadImages($('#ev-photos'));
-  for (const s of $$('.ev')) {
-    const n = s.dataset.kind; if (only && n !== only) continue;
-    s.className = 'ev ' + KINDS[n].c;
-    s.innerHTML = `<h2>${n}</h2>${entries(k).filter((e) => e.kind === n).map(entryRow).join('')}
-      ${n === 'Lãng phí' ? wasteFields(sheet.waste) : ''}${area(`${k}:${n}`, KINDS[n].ask)}
-      ${chips(AREAS, sheet.areas[n], 'evarea')}<button type="button" class="ghost add" data-a="evadd">${IC.plus}Thêm ${n.toLowerCase()}</button>`;
-    $$('textarea', s).forEach(grow);
-  }
+async function askAI() {
+  const s = sheet; readJournal();
+  if (!s.raw) return toast('Nói hoặc viết vài câu trước nhé');
+  document.activeElement?.blur?.();
+  openSheet(s, 'Đang gọn lại…', '<div class="wait" role="status"><i></i><i></i><i></i><p>AI đang đọc bài của bạn, thường mất vài giây.</p></div>');
+  let r;
+  try { r = await api('ai.clean', { text: s.raw, slot: s.slot }, 120000); } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
+  if (sheet !== s) return; // đã đóng bảng trong lúc chờ; bài vẫn còn trong nháp
+  if (!r.ok) { paintJournal(s); return toast(r.error || 'AI chưa trả lời được'); }
+  s.opts = r.options; s.pick = 1; paintOptions();
 }
-const wasteFields = (w) => `${chips(WASTES, w.type, 'wtype')}<div class="chips">${MINS.map((m) => `<button type="button" data-a="wmin" data-v="${m}" aria-pressed="${w.min === m}">${dur(m)}</button>`).join('')}
-  <label class="num"><input type="number" inputmode="numeric" min="1" max="1440" data-wmin value="${w.min && !MINS.includes(w.min) ? w.min : ''}" placeholder="Số khác" aria-label="Số phút khác"> phút</label></div>`;
-
-/** Lưu ô đang gõ của một mục trong check-in tối. Trả về false nếu còn thiếu. */
-function commitEvening(kind, quiet) {
-  const k = sheet.k, key = `${k}:${kind}`, text = (drafts[key] || '').trim(), w = sheet.waste, isW = kind === 'Lãng phí';
-  if (!text && !(isW && (w.type || w.min))) { if (!quiet) toast('Viết vài chữ rồi hãy thêm'); return quiet; }
-  if (isW && (!w.type || !w.min)) { toast('Lãng phí: chọn kiểu và số phút'); $('.ev.waste').scrollIntoView({ block: 'start', behavior: 'smooth' }); return false; }
-  save(T_ENTRY, { id: uid(), date: k, kind, area: sheet.areas[kind] || '', text, wasteType: isW ? w.type : '', minutes: isW ? w.min : '', createdAt: new Date().toISOString() });
-  setDraft(key, ''); sheet.areas[kind] = ''; if (isW) sheet.waste = { type: '', min: 0 };
-  paintEvening(kind); return true;
+function paintOptions() {
+  const s = sheet;
+  openSheet(s, 'Chọn một bản', `<div role="radiogroup" aria-label="Các bản rút gọn">${s.opts.map((o, i) => `<div class="opt" role="radio" tabindex="0" data-a="pick" data-v="${i}" aria-checked="${s.pick === i}"><h2>${STYLES[i]}<i>${IC.check}</i></h2>${groupsHtml(o) || '<p class="empty">Không có ý nào.</p>'}</div>`).join('')}</div>
+    <button class="ghost" data-a="ai">${IC.spark}Viết lại 3 bản khác</button>`,
+  '<button class="ghost" data-a="backraw">Sửa bài gốc</button><button class="primary" data-a="savepick">Lưu vào nhật ký</button>');
 }
-
-function openEntry(e, back) {
-  const s = { type: 'entry', id: e?.id || '', k: e?.date || (canEdit(st.date) && st.tab === 'today' ? st.date : today()), kind: e?.kind || 'Điểm cộng', area: e?.area || '', waste: { type: e?.wasteType || '', min: Number(e?.minutes) || 0 }, back };
-  openSheet(s, (e ? 'Sửa ghi chép' : 'Ghi nhanh') + suffix(s.k), `<div id="ekind"></div><div id="ewaste"></div>
-    ${e ? `<textarea rows="4" id="etext" aria-label="Nội dung">${esc(e.text)}</textarea>` : area('quick', KINDS[s.kind].ask).replace('<textarea rows="2"', '<textarea rows="4" id="etext"')}
-    <p class="hint">Bấm micro trên bàn phím để nói thay vì gõ.</p><h2>Thuộc mảng nào?</h2><div id="earea"></div>
-    ${e ? '' : `<button type="button" class="ghost" data-a="addphoto" data-k="${s.k}">${IC.cam}Thêm ảnh</button><div id="ephotos"></div>`}`,
-  `${e ? `<button class="ico danger" data-a="del" aria-label="Xóa ghi chép">${IC.trash}</button>` : ''}<button class="primary" data-a="saveentry">Lưu</button>`);
-  paintEntry(); if (!e) $('#etext').focus();
+function saveJournal() {
+  const s = sheet, now = new Date().toISOString(), row = { id: s.id || uid(), date: s.k, slot: s.slot, raw: s.raw };
+  if (s.raw.length > 45000) return toast('Bài quá dài, hãy tách làm hai');
+  GKEYS.forEach((g) => { row[g] = s.groups[g] || ''; });
+  if (!s.id) row.createdAt = now;
+  save(T_JOURNAL, row);
+  const d = { id: s.k }, f = { 'Sáng': 'amAt', 'Tối': 'pmAt' }[s.slot];
+  if (f && !day(s.k)[f]) d[f] = now;
+  if (s.slot === 'Tối' && s.score && s.score !== Number(day(s.k).score)) d.score = s.score;
+  if (Object.keys(d).length > 1) save(T_DAY, d);
+  setDraft(s.draft, ''); closeSheet(); toast('Đã lưu vào nhật ký');
 }
-function paintEntry() {
-  $('#ekind').innerHTML = chips(Object.keys(KINDS), sheet.kind, 'ekind');
-  $('#ewaste').innerHTML = sheet.kind === 'Lãng phí' ? wasteFields(sheet.waste) : '';
-  $('#earea').innerHTML = chips(AREAS, sheet.area, 'earea');
-  $('#etext').placeholder = KINDS[sheet.kind].ask;
-  if ($('#ephotos')) { $('#ephotos').innerHTML = strip(photos(sheet.k)); loadImages($('#ephotos')); }
-}
-const leaveEntry = () => (sheet.back ? openEvening(sheet.back) : closeSheet());
 
 function openSettings() {
   const row = (label, a, sub = '') => `<button class="row" data-a="${a}"><span>${label}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${IC.right}</button>`;
@@ -288,61 +312,30 @@ async function key(v) {
 
 /* ---------- Hành động ---------- */
 let photoDay = '';
-const refresh = () => { if (sheet?.type === 'evening') paintEvening('Ảnh'); else if (sheet?.type === 'entry') paintEntry(); if (!st.locked) render(); };
+const refresh = () => { if (!st.locked) render(); };
 const ACT = {
   tab(b) { st.tab = b.dataset.v; if (st.tab === 'today') st.date = today(); render(); scrollTo(0, 0); },
   shift(b) { st.date = addDays(st.date, +b.dataset.v); render(); },
   open(b) { st.tab = 'today'; st.date = b.dataset.k; render(); scrollTo(0, 0); },
-  more() { st.limit += 30; paintLog(); },
-  fkind(b) { st.kind = st.kind === b.dataset.v ? '' : b.dataset.v; paintLog(b); },
-  farea(b) { st.area = st.area === b.dataset.v ? '' : b.dataset.v; paintLog(b); },
+  more() { st.limit += 30; paintLog(); }, view(b) { st.view = b.dataset.v; LS.set('view', st.view); $$('.views button').forEach((x) => x.setAttribute('aria-pressed', x === b)); paintLog(); },
+  month(b) { st.month = Math.min(0, st.month + +b.dataset.v); st.pick = ''; paintLog(); }, calday(b) { st.pick = b.dataset.k; paintLog(); },
+  week(b) { st.week = Math.min(0, st.week + +b.dataset.v); paintLog(); scrollTo(0, 0); },
   sync() { syncNow(); if (sheet?.type === 'settings') toast('Đang đồng bộ'); },
-  settings: openSettings, close() { sheet?.type === 'entry' && sheet.back ? leaveEntry() : closeSheet(); },
-  quick() { openEntry(); }, morning() { openMorning(st.date); }, evening() { openEvening(st.date); },
+  settings: openSettings, close: closeSheet,
+  quick() { openJournal(null, st.tab === 'today' && canEdit(st.date) ? st.date : today(), ''); },
+  checkin(b) { const v = b.dataset.v; openJournal(journal(st.date).find((e) => e.slot === v), st.date, v); },
+  openj(b) { const e = DB[T_JOURNAL].find((x) => x.id === b.dataset.id); if (e) openJournal(e); },
+  ai: askAI, pick(b) { sheet.pick = +b.dataset.v; $$('#sheet .opt').forEach((x, i) => x.setAttribute('aria-checked', i === sheet.pick)); },
+  backraw() { paintJournal(sheet); },
+  savepick() { sheet.groups = { ...sheet.opts[sheet.pick] }; saveJournal(); },
+  saveraw() { readJournal(); if (!sheet.raw && !condensed(sheet.groups)) return toast('Nói hoặc viết vài câu trước nhé'); saveJournal(); },
+  score(b) { sheet.score = +b.dataset.v; paintScale(); },
   noinstall() { LS.set('noinstall', true); render(); },
   undo() { const f = undo; undo = null; $('#toast').classList.remove('on'); f?.(); },
-  task(b) {
-    const f = `p${b.dataset.i}done`, k = b.dataset.k;
-    save(T_DAY, { id: k, [f]: day(k)[f] ? '' : 'x' }); refresh();
-  },
-  energy(b) { sheet.energy = +b.dataset.v; paintScale(); }, score(b) { sheet.score = +b.dataset.v; paintScale(); },
-  carry(b) {
-    const t = $$('#sheet textarea').find((x) => !x.value.trim());
-    if (!t) return toast('Đã đủ 3 việc');
-    t.value = b.dataset.v; setDraft(t.dataset.draft, t.value); grow(t); b.remove();
-  },
-  saveam() {
-    const { k, energy } = sheet;
-    if (!energy) return toast('Chọn mức năng lượng trước nhé');
-    const d = day(k), row = { id: k, energy, amAt: d.amAt || new Date().toISOString() };
-    $$('#sheet textarea').forEach((t, i) => { const v = t.value.trim(); row['p' + (i + 1)] = v; if (v !== (d['p' + (i + 1)] || '')) row[`p${i + 1}done`] = ''; setDraft(t.dataset.draft, ''); });
-    save(T_DAY, row); closeSheet(); toast('Chúc một ngày tốt');
-  },
-  evarea(b) { const n = b.closest('.ev').dataset.kind; sheet.areas[n] = sheet.areas[n] === b.dataset.v ? '' : b.dataset.v; paintEvening(n); },
-  evadd(b) { commitEvening(b.closest('.ev').dataset.kind); },
-  savepm() {
-    const { k } = sheet;
-    for (const n of ['Điểm cộng', 'Điểm trừ', 'Lãng phí', 'Bài học']) if (!commitEvening(n, true)) return;
-    if (!sheet.score) { $('#score').scrollIntoView({ block: 'center', behavior: 'smooth' }); return toast('Chấm điểm ngày này đã nhé'); }
-    const t = $(`#sheet [data-draft="${k}:note"]`);
-    save(T_DAY, { id: k, score: sheet.score, note: t.value.trim(), pmAt: day(k).pmAt || new Date().toISOString() });
-    setDraft(t.dataset.draft, ''); closeSheet(); toast('Đã khép lại ngày');
-  },
-  ekind(b) { sheet.kind = b.dataset.v; paintEntry(); }, earea(b) { sheet.area = sheet.area === b.dataset.v ? '' : b.dataset.v; paintEntry(); },
-  wtype(b) { sheet.waste.type = b.dataset.v; sheet.type === 'entry' ? paintEntry() : paintEvening('Lãng phí'); },
-  wmin(b) { sheet.waste.min = +b.dataset.v; sheet.type === 'entry' ? paintEntry() : paintEvening('Lãng phí'); },
-  edit(b) { const e = DB[T_ENTRY].find((x) => x.id === b.dataset.id); if (e) openEntry(e, sheet?.type === 'evening' ? sheet.k : ''); },
-  saveentry() {
-    const s = sheet, text = $('#etext').value.trim(), isW = s.kind === 'Lãng phí';
-    if (isW && (!s.waste.type || !s.waste.min)) return toast('Chọn kiểu lãng phí và số phút');
-    if (!isW && !text) return toast('Viết vài chữ rồi hãy lưu');
-    const row = { id: s.id || uid(), date: s.k, kind: s.kind, area: s.area, text, wasteType: isW ? s.waste.type : '', minutes: isW ? s.waste.min : '' };
-    if (!s.id) { row.createdAt = new Date().toISOString(); setDraft('quick', ''); }
-    save(T_ENTRY, row); leaveEntry(); toast('Đã lưu');
-  },
   del() {
-    const e = { ...DB[T_ENTRY].find((x) => x.id === sheet.id) };
-    remove(T_ENTRY, e.id); leaveEntry(); toast('Đã xóa ghi chép', () => { save(T_ENTRY, e); refresh(); });
+    const e = { ...DB[T_JOURNAL].find((x) => x.id === sheet.id) }, f = { 'Sáng': 'amAt', 'Tối': 'pmAt' }[e.slot], at = f && day(e.date)[f];
+    remove(T_JOURNAL, e.id); if (at) save(T_DAY, { id: e.date, [f]: '' });
+    setDraft(e.id, ''); closeSheet(); toast('Đã xóa', () => { save(T_JOURNAL, e); if (at) save(T_DAY, { id: e.date, [f]: at }); refresh(); });
   },
   addphoto(b) { photoDay = b.dataset.k; $('#file').value = ''; $('#file').click(); },
   photo(b) {
@@ -373,7 +366,6 @@ document.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.dataset.draft) setDraft(t.dataset.draft, t.value);
   if (t.tagName === 'TEXTAREA') grow(t);
-  if ('wmin' in t.dataset) { sheet.waste.min = Math.min(1440, Math.max(0, Math.round(+t.value) || 0)); $$('[data-a=wmin]', t.closest('.chips')).forEach((b) => b.setAttribute('aria-pressed', +b.dataset.v === sheet.waste.min)); }
   if (t.id === 'q') { st.q = t.value; paintLog(); }
 });
 document.addEventListener('submit', async (ev) => {
@@ -384,6 +376,7 @@ document.addEventListener('submit', async (ev) => {
 });
 document.addEventListener('keydown', (ev) => {
   if (st.locked) { if (/^\d$/.test(ev.key)) key(ev.key); else if (ev.key === 'Backspace') key('x'); return; }
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.opt')) { ev.preventDefault(); return ACT.pick(ev.target); }
   if (ev.key === 'Escape') { if (!$('#viewer').hidden) ACT.closeview(); else if (sheet) ACT.close(); }
 });
 $('#file').addEventListener('change', async (ev) => {

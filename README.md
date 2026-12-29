@@ -1,6 +1,6 @@
 # MidKLife
 
-Nhật ký phát triển bản thân: check-in sáng và tối, điểm cộng, điểm trừ, giờ lãng phí, bài học và ảnh mỗi ngày.
+Nhật ký phát triển bản thân: sáng, tối hoặc bất cứ lúc nào, cứ nói hoặc gõ thoải mái. AI gợi ý 3 bản gạch đầu dòng (việc chính, điểm cộng, điểm trừ, bài học), chọn một bản để lưu, cuối tuần lướt lại thật nhanh.
 
 - Web: https://kienltvnwork.github.io/midklife/
 - Google Sheet (dữ liệu, riêng tư): https://docs.google.com/spreadsheets/d/192CSR8Y4RGbEDJ7DG9nHYOmYxCZ2MuNofTs4qEB0e5I/edit
@@ -12,7 +12,16 @@ Nhật ký phát triển bản thân: check-in sáng và tối, điểm cộng, 
 2. Mở web, đặt **mã PIN 6 số**.
 3. iPhone: Safari → Chia sẻ → **Thêm vào MH chính**. Android: Chrome → ⋮ → **Thêm vào màn hình chính**.
 
+## Bật AI (Claude Haiku 5.5)
+1. Tạo API key ở https://platform.claude.com (cần nạp tiền trước, tối thiểu 5 USD).
+2. Apps Script → Cài đặt dự án → Thuộc tính tập lệnh → thêm `ANTHROPIC_API_KEY`. Không để key ở nơi nào khác.
+3. Chạy lại hàm **setup** một lần để cấp quyền "kết nối dịch vụ bên ngoài".
+
+Giá 0,10 USD / 1 triệu token vào và 0,50 USD / 1 triệu token ra (xem ngày 29/12/2026). Tối đa 60 lần gọi mỗi ngày, sửa ở `AI_PER_DAY` trong `backend/Code.js`. Chỉ khi bấm nút AI thì bài viết mới được gửi tới Anthropic.
+
 ## Cách hoạt động
+- Tab Nhật ký có 4 dạng xem: danh sách theo ngày, bảng theo cột, gom theo nhóm và lịch tháng. App nhớ dạng xem chọn lần cuối.
+- Bản rút gọn và bản gốc nằm ở tab **Nhật ký** trong Sheet. Tab **Ghi chép** là dữ liệu kiểu cũ, app vẫn hiện nhưng không ghi thêm.
 - Mọi thứ lưu trên máy trước, có mạng thì tự gửi lên Sheet và Drive.
 - Điền bù và sửa được trong 2 ngày gần nhất. Trước 3 giờ sáng vẫn tính là ngày hôm trước.
 - Rời app quá 5 phút thì phải nhập lại PIN. Sai 5 lần khóa 15 phút.
@@ -23,9 +32,11 @@ Nhật ký phát triển bản thân: check-in sáng và tối, điểm cộng, 
 ```bash
 node dev/test.js      # kiểm tra máy chủ
 node dev/server.js    # http://localhost:5180, dùng Google giả lập, không đụng dữ liệu thật
+node dev/server.js --demo        # có sẵn dữ liệu mẫu
+node dev/server.js --demo --ai   # gọi Haiku thật, hỏi API key khi chạy
 ```
 Sửa giao diện: tăng số `VERSION` trong `sw.js` rồi push lên `main`.
-Sửa máy chủ (giữ nguyên URL):
+Sửa máy chủ (giữ nguyên URL). Bản mới có thêm quyền thì sau `clasp push` phải chạy `setup` để cấp quyền rồi mới `update-deployment`, và luôn cập nhật máy chủ trước giao diện:
 ```bash
 clasp push -f
 clasp update-deployment AKfycbzPKc0BvtNFtRxtCP__hTovtdazbaDnbcQAz-DF3Mq2rLz0UQNSzX0kG8V5JYhRLnYArg
