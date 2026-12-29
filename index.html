@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>MidKLife</title>
+  <meta name="description" content="Nhật ký phát triển bản thân mỗi ngày">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0e1530">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MidKLife">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" hidden>
+    <header id="top"></header>
+    <main id="view"></main>
+    <nav id="tabs" aria-label="Điều hướng chính"></nav>
+  </div>
+  <div id="sheet" role="dialog" aria-modal="true" hidden></div>
+  <div id="viewer" role="dialog" aria-modal="true" aria-label="Xem ảnh" hidden></div>
+  <div id="lock" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+  <script src="config.js"></script>
+  <script src="store.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

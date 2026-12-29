@@ -1,0 +1,220 @@
+/**
+ * MidKLife — máy chủ Apps Script
+ * - Google Sheet là cơ sở dữ liệu, ảnh nằm trong một thư mục Drive riêng tư
+ * - doPost là API JSON cho web trên GitHub Pages; mọi thao tác dữ liệu đều cần PIN
+ * Lần đầu: chọn hàm setup rồi bấm Chạy.
+ */
+const TZ = 'Asia/Ho_Chi_Minh';
+const PROPS = PropertiesService.getScriptProperties();
+const TOKEN_DAYS = 30;
+const PHOTO_FOLDER = 'MidKLife - Ảnh';
+const MAX_PHOTO_CHARS = 12e6; // base64, khoảng 9 MB
+
+// [khóa, tiêu đề cột, là số?]. App đọc theo VỊ TRÍ: không đổi thứ tự, cột mới luôn thêm ở cuối.
+const TABLES = {
+  'Ngày': [
+    ['id', 'Ngày'], ['amAt', 'Check-in sáng lúc'], ['energy', 'Năng lượng (1-5)', true],
+    ['p1', 'Việc 1'], ['p1done', 'Xong 1'], ['p2', 'Việc 2'], ['p2done', 'Xong 2'], ['p3', 'Việc 3'], ['p3done', 'Xong 3'],
+    ['pmAt', 'Check-in tối lúc'], ['score', 'Điểm ngày (1-10)', true], ['note', 'Nhìn lại'], ['updatedAt', 'Cập nhật'],
+  ],
+  'Ghi chép': [
+    ['id', 'ID'], ['date', 'Ngày'], ['kind', 'Loại'], ['area', 'Mảng'], ['text', 'Nội dung'],
+    ['wasteType', 'Kiểu lãng phí'], ['minutes', 'Số phút', true], ['createdAt', 'Lúc ghi'], ['updatedAt', 'Cập nhật'],
+  ],
+  'Ảnh': [['id', 'ID'], ['date', 'Ngày'], ['fileId', 'File ID'], ['url', 'Link Drive'], ['createdAt', 'Lúc chụp/thêm']],
+};
+
+// ---------- Cài đặt lần đầu ----------
+function setup() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  PROPS.setProperty('SHEET_ID', ss.getId());
+  ss.setSpreadsheetTimeZone(TZ);
+  Object.keys(TABLES).forEach((name) => {
+    const cols = TABLES[name];
+    const sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    sh.getRange(1, 1, 1, cols.length).setValues([cols.map((c) => c[1])]).setFontWeight('bold').setBackground('#FBE3B0');
+    sh.setFrozenRows(1);
+  });
+  ['Sheet1', 'Trang tính1'].forEach((n) => { const s = ss.getSheetByName(n); if (s) ss.deleteSheet(s); });
+  if (!PROPS.getProperty('FOLDER_ID')) PROPS.setProperty('FOLDER_ID', DriveApp.createFolder(PHOTO_FOLDER).getId());
+  if (!PROPS.getProperty('TOKEN_SECRET')) PROPS.setProperty('TOKEN_SECRET', Utilities.getUuid() + Utilities.getUuid());
+  if (!PROPS.getProperty('PIN_HASH')) PROPS.setProperty('SETUP_OPEN', 'true');
+  console.log('Xong! Mở web để đặt mã PIN 6 số.');
+}
+
+// ---------- API ----------
+function doGet() { return json_(status_()); }
+
+function doPost(e) {
+  let b;
+  try { b = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Yêu cầu không hợp lệ' }); }
+  try {
+    if (b.action === 'status') return json_(status_());
+    if (b.action === 'setup') return json_(withLock_(() => firstRun_(b.pin)));
+    if (b.action === 'login') return json_(withLock_(() => login_(b.pin)));
+    if (!checkToken_(b.token)) return json_({ ok: false, auth: false, error: 'Phiên đăng nhập đã hết hạn' });
+    switch (b.action) {
+      case 'bootstrap': return json_(bootstrap_());
+      case 'sync': return json_(withLock_(() => sync_(b.ops || [])));
+      case 'photo.add': return json_(photoAdd_(b));
+      case 'photo.get': return json_(photoGet_(b.id));
+      case 'changePin': return json_(withLock_(() => changePin_(b.oldPin, b.newPin)));
+      default: return json_({ ok: false, error: 'Không rõ thao tác' });
+    }
+  } catch (err) {
+    console.error((err && err.stack) || err);
+    return json_({ ok: false, error: String((err && err.message) || err) });
+  }
+}
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { lock.releaseLock(); }
+}
+function status_() {
+  return { ok: true, app: 'midklife', configured: !!PROPS.getProperty('PIN_HASH'), setupOpen: PROPS.getProperty('SETUP_OPEN') === 'true' };
+}
+
+// ---------- PIN ----------
+function hash_(s) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
+}
+function sign_(s) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(s, PROPS.getProperty('TOKEN_SECRET'))); }
+function issueToken_() { const exp = String(Date.now() + TOKEN_DAYS * 864e5); return exp + '.' + sign_(exp); }
+function checkToken_(t) {
+  if (typeof t !== 'string' || !PROPS.getProperty('TOKEN_SECRET')) return false;
+  const p = t.split('.');
+  return p.length === 2 && Number(p[0]) > Date.now() && p[1] === sign_(p[0]);
+}
+function validPin_(pin) { return /^\d{6}$/.test(String(pin || '')); }
+function storePin_(pin) {
+  const salt = Utilities.getUuid();
+  PROPS.setProperties({ PIN_SALT: salt, PIN_HASH: hash_(salt + pin), SETUP_OPEN: 'false', FAIL_COUNT: '0' });
+}
+function firstRun_(pin) {
+  if (PROPS.getProperty('PIN_HASH')) return { ok: false, error: 'PIN đã được đặt rồi' };
+  if (PROPS.getProperty('SETUP_OPEN') !== 'true') return { ok: false, error: 'Hãy chạy hàm setup trong Apps Script trước' };
+  if (!validPin_(pin)) return { ok: false, error: 'PIN phải gồm 6 chữ số' };
+  storePin_(pin);
+  return { ok: true, token: issueToken_() };
+}
+/** Trả về null nếu PIN đúng, ngược lại là lỗi. Sai 5 lần khóa 15 phút. */
+function pinError_(pin) {
+  const until = Number(PROPS.getProperty('LOCK_UNTIL') || 0);
+  if (until > Date.now()) return 'Nhập sai quá nhiều lần. Thử lại sau ' + Math.ceil((until - Date.now()) / 60000) + ' phút.';
+  if (hash_(PROPS.getProperty('PIN_SALT') + String(pin)) === PROPS.getProperty('PIN_HASH')) { PROPS.setProperty('FAIL_COUNT', '0'); return null; }
+  const fails = Number(PROPS.getProperty('FAIL_COUNT') || 0) + 1;
+  if (fails >= 5) { PROPS.setProperties({ LOCK_UNTIL: String(Date.now() + 15 * 60000), FAIL_COUNT: '0' }); return 'Sai 5 lần. Khóa 15 phút.'; }
+  PROPS.setProperty('FAIL_COUNT', String(fails));
+  return 'Sai mã PIN (còn ' + (5 - fails) + ' lần thử)';
+}
+function login_(pin) {
+  if (!PROPS.getProperty('PIN_HASH')) return { ok: false, needSetup: true, error: 'Chưa đặt PIN' };
+  const err = pinError_(pin);
+  return err ? { ok: false, error: err } : { ok: true, token: issueToken_() };
+}
+function changePin_(oldPin, newPin) {
+  if (!validPin_(newPin)) return { ok: false, error: 'PIN mới phải gồm 6 chữ số' };
+  const err = pinError_(oldPin);
+  if (err) return { ok: false, error: err };
+  storePin_(newPin);
+  PROPS.setProperty('TOKEN_SECRET', Utilities.getUuid() + Utilities.getUuid()); // các máy khác phải nhập PIN mới
+  return { ok: true, token: issueToken_() };
+}
+
+// ---------- Đọc / ghi Sheet ----------
+function ss_() { return SpreadsheetApp.openById(PROPS.getProperty('SHEET_ID')); }
+
+function toCell_(v, isNum) {
+  if (v === null || v === undefined || v === '') return '';
+  if (isNum) { const n = Number(v); return isFinite(n) ? n : ''; }
+  const s = String(v).slice(0, 20000);
+  return /^[=+]/.test(s) ? "'" + s : s; // không để ghi chép biến thành công thức
+}
+function fromCell_(v, isNum) {
+  if (v === null || v === undefined || v === '') return '';
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
+  if (isNum) return Number(v) || 0;
+  return String(v).replace(/^'(?=[=+])/, '');
+}
+function load_(ss, name) {
+  const cols = TABLES[name], sh = ss.getSheetByName(name), n = sh.getLastRow() - 1;
+  const rows = n > 0 ? sh.getRange(2, 1, n, cols.length).getValues().map((r) => {
+    const o = {};
+    cols.forEach((c, i) => { o[c[0]] = fromCell_(r[i], c[2]); });
+    return o;
+  }) : [];
+  const at = {};
+  rows.forEach((r, i) => { if (r.id) at[r.id] = i; });
+  return { name, cols, sh, rows, at, dirty: {}, gone: {} };
+}
+function writeRow_(t, i) {
+  const r = i + 2;
+  if (r > t.sh.getMaxRows()) t.sh.insertRowsAfter(t.sh.getMaxRows(), 200);
+  t.sh.getRange(r, 1, 1, t.cols.length)
+    .setNumberFormats([t.cols.map((c) => (c[2] ? '0.##' : '@'))])
+    .setValues([t.cols.map((c) => toCell_(t.rows[i][c[0]], c[2]))]);
+}
+function bootstrap_() {
+  const ss = ss_(), data = {};
+  Object.keys(TABLES).forEach((n) => { data[n] = load_(ss, n).rows.filter((r) => r.id); });
+  return { ok: true, data, sheetUrl: ss.getUrl(), folderUrl: 'https://drive.google.com/drive/folders/' + PROPS.getProperty('FOLDER_ID') };
+}
+/** ops: { t:'upsert', table, row } (chỉ ghi đè các trường có trong row) hoặc { t:'delete', table, id } */
+function sync_(ops) {
+  const ss = ss_(), open = {};
+  const isDate = (s) => /^\d{4}-\d\d-\d\d$/.test(String(s || ''));
+  ops.forEach((op) => {
+    if (!op || !Object.prototype.hasOwnProperty.call(TABLES, op.table)) return;
+    const t = open[op.table] = open[op.table] || load_(ss, op.table);
+    if (op.t === 'delete') {
+      if (op.id in t.at) t.gone[op.id] = true;
+      return;
+    }
+    if (op.table === 'Ảnh' || !op.row || !op.row.id) return; // ảnh chỉ thêm qua photo.add
+    const id = String(op.row.id);
+    if (!(id in t.at)) {
+      if (!isDate(op.table === 'Ngày' ? id : op.row.date)) return;
+      t.at[id] = t.rows.push({ id }) - 1;
+    }
+    delete t.gone[id];
+    t.cols.forEach((c) => { if (c[0] !== 'id' && c[0] in op.row) t.rows[t.at[id]][c[0]] = op.row[c[0]]; });
+    t.dirty[id] = true;
+  });
+  Object.keys(open).forEach((n) => {
+    const t = open[n];
+    Object.keys(t.dirty).forEach((id) => writeRow_(t, t.at[id]));
+    Object.keys(t.gone).map((id) => t.at[id]).sort((a, b) => b - a).forEach((i) => {
+      if (n === 'Ảnh') trash_(t.rows[i].fileId);
+      t.sh.deleteRow(i + 2);
+    });
+  });
+  return { ok: true };
+}
+
+// ---------- Ảnh ----------
+function trash_(fileId) { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (e) { console.warn('Không xóa được ảnh: ' + e); } }
+function subFolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+function photoAdd_(b) {
+  const id = String(b.id || ''), date = String(b.date || ''), data = String(b.data || '');
+  if (!/^[\w-]{8,64}$/.test(id) || !/^\d{4}-\d\d-\d\d$/.test(date)) return { ok: false, error: 'Ảnh thiếu thông tin' };
+  if (!data || data.length > MAX_PHOTO_CHARS) return { ok: false, error: 'Ảnh quá lớn' };
+  return withLock_(() => {
+    const t = load_(ss_(), 'Ảnh');
+    if (id in t.at) return { ok: true, row: t.rows[t.at[id]] }; // gửi lại do rớt mạng: không tạo ảnh trùng
+    const folder = subFolder_(DriveApp.getFolderById(PROPS.getProperty('FOLDER_ID')), date.slice(0, 7));
+    const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(data), 'image/jpeg', date + '_' + id.slice(0, 8) + '.jpg'));
+    const row = { id, date, fileId: file.getId(), url: file.getUrl(), createdAt: String(b.createdAt || '') };
+    writeRow_(t, t.rows.push(row) - 1);
+    return { ok: true, row };
+  });
+}
+function photoGet_(id) {
+  const t = load_(ss_(), 'Ảnh');
+  if (!(id in t.at)) return { ok: false, error: 'Không tìm thấy ảnh' };
+  return { ok: true, data: Utilities.base64Encode(DriveApp.getFileById(t.rows[t.at[id]].fileId).getBlob().getBytes()) };
+}
