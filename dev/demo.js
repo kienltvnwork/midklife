@@ -33,6 +33,20 @@ function seed(be) {
     .forEach(([n, text, top, state], i) => ops.push({ t: 'upsert', table: 'Kế hoạch', row: { id: 'demo-kh-' + i, date: key(n), text, top, state, doneAt: state === 'Xong' ? iso(n, 20).toISOString() : '', createdAt: iso(Math.max(n, 0), 7).toISOString() } }));
   Object.entries(DAY_TL).forEach(([n, l]) => l.forEach(([start, end, text], seq) => ops.push({ t: 'upsert', table: 'Timeline', row: { id: `demo-tl-${n}-${seq}`, date: key(+n), start, end, text, seq, createdAt: iso(+n, 21).toISOString() } })));
   be.ctx.sync_(ops);
+  [[0, '07:20', 'Hồ Tây', [250, 170, 90], [70, 90, 150]], [0, '12:35', '', [120, 190, 235], [60, 120, 90]], [0, '17:50', 'Cầu Long Biên', [235, 110, 90], [50, 40, 90]], [1, '08:10', '', [170, 210, 240], [90, 110, 70]], [1, '18:30', 'Hồ Gươm', [90, 70, 140], [20, 30, 60]]]
+    .forEach(([n, t, place, a, b], i) => be.ctx.photoAdd_({ id: 'demo-anh-' + i, date: key(n), createdAt: iso(n, 19).toISOString(), takenAt: `${key(n)}T${t}`, place, data: picture(a, b, i) }));
+}
+/** Ảnh phong cảnh vẽ bằng máy cho dữ liệu mẫu, trả về PNG base64 */
+function picture(sky, land, n) {
+  const zlib = require('zlib'), W = 360, H = 480, px = Buffer.alloc((W * 3 + 1) * H), crc = (b) => { let c = -1; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return (c ^ -1) >>> 0; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const hill = (f, p) => Math.sin(x / f + n * 2 + p) * 28 + Math.sin(x / (f / 2.7) + p) * 10, sun = Math.hypot(x - 90 - n * 45, y - 170) < 38;
+    const c = y > 340 + hill(70, 3) ? land.map((v) => v * 0.6) : y > 270 + hill(95, 0) ? land : sun ? [255, 240, 200] : sky.map((v) => Math.min(255, v * (0.65 + y / 700)));
+    c.forEach((v, i) => { px[y * (W * 3 + 1) + 1 + x * 3 + i] = v; });
+  }
+  const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), o = Buffer.alloc(b.length + 8); o.writeUInt32BE(d.length); b.copy(o, 4); o.writeUInt32BE(crc(b), b.length + 4); return o; }, head = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0]);
+  head.writeUInt32BE(W, 0); head.writeUInt32BE(H, 4);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(px)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
 }
 /** Số liệu bịa cho thẻ habit và ăn uống, cùng dạng mà máy chủ thật sẽ trả về */
 function ext() {

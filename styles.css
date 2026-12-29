@@ -33,19 +33,18 @@ h2{font-size:15px;font-weight:600;color:var(--mut);margin:26px 0 10px;display:fl
 .datebar small{display:block;font-size:14px;font-weight:400;color:var(--mut);margin-top:2px}
 .datebar h1::first-letter,.lhead h2::first-letter{text-transform:uppercase}
 
-/* Bầu trời: mặt trời đi từ check-in sáng tới check-in tối */
-.sky{position:relative;border-radius:24px;padding:20px 14px 14px;overflow:hidden;background:linear-gradient(#1a2556,#3a3566 62%,#7a4f63)}
-.sky>svg{display:block;width:100%;height:auto;max-height:190px;overflow:visible}
-.sky .arc{fill:none;stroke:#ffffff2e;stroke-width:2;stroke-dasharray:3 6}
-.sky .arc.on{stroke:var(--gold)}
-.sun{fill:var(--gold);stroke:none}.glow{fill:var(--gold);opacity:.2;stroke:none}
-.mid{position:absolute;left:0;right:0;top:38%;text-align:center}
-.mid strong{font-size:46px;font-weight:700;line-height:1}.mid small{color:#dcd6e6}.mid em{font-style:normal;font-size:20px;font-weight:600}
-.feet{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
-.foot{background:#0e153099;border-radius:14px;padding:9px 14px;min-height:58px}
-.foot span{display:block;font-size:13px;color:#cfd3ea}.foot b{display:flex;align-items:center;gap:5px;font-weight:600}
-.foot svg{width:17px;height:17px;stroke:var(--plus);stroke-width:2.6}
-.foot.main{background:var(--gold);color:var(--ink)}.foot.main span{color:#4b3708}
+/* Khung ảnh đầu trang */
+.hero{position:relative;border-radius:24px;overflow:hidden;background:var(--card);aspect-ratio:4/3}
+.roll{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}.roll::-webkit-scrollbar{display:none}
+.roll button{position:relative;flex:0 0 100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;background:var(--card2);overflow:hidden}
+.roll img{width:100%;height:100%;object-fit:cover;display:block}.roll img:not([src]){visibility:hidden}
+.roll span{position:absolute;left:12px;bottom:16px;max-width:calc(100% - 88px);background:#070a18c9;border-radius:12px;padding:4px 12px;font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roll .miss::after{content:'Chưa tải được';position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--mut)}
+.hnum{position:absolute;right:12px;top:12px;background:#070a18c9;border-radius:12px;padding:3px 11px;font-size:13px;font-weight:600;pointer-events:none}
+.hadd{position:absolute;right:12px;bottom:12px;width:48px;height:48px;border-radius:50%;background:#070a18c9;border:1.5px solid #ffffff59;display:grid;place-items:center}
+.hero.none{display:flex;flex-direction:column;background:linear-gradient(#1a2556,#3a3566);min-height:0}
+.recall{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;text-align:center;padding:16px 24px 0;overflow:hidden}.recall small{color:#cfd3ea;font-size:13px;margin-bottom:6px}.recall p{font-size:19px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.hask{display:flex;align-items:center;justify-content:center;gap:9px;min-height:52px;margin:14px;border-radius:16px;border:1.5px dashed #ffffff59;font-weight:500}.hask:only-child{flex:1;flex-direction:column}.hask:only-child svg{width:34px;height:34px}
 
 .ext{display:block;width:100%;background:var(--card);border-radius:var(--r);padding:12px 16px}
 .xrow{display:flex;align-items:baseline;justify-content:space-between;gap:14px}.xrow:not(:first-child){margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
@@ -189,7 +188,7 @@ input[type=search],textarea,#pf input{width:100%;background:var(--card);border:1
 .lk{width:100%;max-width:300px;text-align:center}.lk img{border-radius:18px}
 .lk h1{font-size:20px;font-weight:600;margin:14px 0 18px}
 .lk p{min-height:44px;font-size:14px;padding:10px 0 4px}
-.dots{display:flex;justify-content:center;gap:16px}.dots i{width:13px;height:13px;border-radius:50%;border:2px solid var(--tx)}.dots i.on{background:var(--gold);border-color:var(--gold)}
+.dots[hidden]{display:none}.dots{display:flex;justify-content:center;gap:16px}.dots i{width:13px;height:13px;border-radius:50%;border:2px solid var(--tx)}.dots i.on{background:var(--gold);border-color:var(--gold)}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;justify-items:center}
 .pad button{width:70px;height:70px;border-radius:50%;background:#ffffff14;font-size:26px;font-weight:500;display:grid;place-items:center}
 .pad button:active{background:#ffffff38}

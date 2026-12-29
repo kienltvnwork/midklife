@@ -84,11 +84,13 @@ function render() {
   $('#tabs').innerHTML = `<button data-a="tab" data-v="today" ${st.tab === 'today' ? 'aria-current="page"' : ''}>${IC.sun}Hôm nay</button>
     <button class="fab" data-a="quick" aria-label="Viết nhật ký">${IC.plus}</button>
     <button data-a="tab" data-v="log" ${st.tab === 'log' ? 'aria-current="page"' : ''}>${IC.book}Nhật ký</button>`;
+  const seen = $$('.roll img[src]'); // giữ ảnh đang hiện, vẽ lại trang không bị nháy
   $('#view').innerHTML = st.tab === 'today' ? viewToday() : viewLog();
-  $('#view').classList.toggle('wide', st.tab === 'log' && st.view === 'table'); loadImages($('#view'));
+  seen.forEach((im) => $(`.roll img[data-photo="${im.dataset.photo}"]`)?.replaceWith(im));
+  $('#view').classList.toggle('wide', st.tab === 'log' && st.view === 'table'); loadImages($('#view')); placeHero();
 }
 function loadImages(root) {
-  for (const img of $$('img[data-photo]', root)) {
+  for (const img of $$('img[data-photo]:not([src])', root)) {
     photoURL(img.dataset.photo).then((u) => { img.src = u; }).catch(() => { img.closest('button')?.classList.add('miss'); });
   }
 }
@@ -331,22 +333,21 @@ function paintTl(s) {
 }
 
 /* ---------- Hôm nay ---------- */
-function sky(k, d) {
-  // Mặt trời đi từ chân "Sáng" (5h) tới chân "Tối" (22h)
-  const now = new Date(), h = now.getHours() + now.getMinutes() / 60;
-  const t = k < today() ? 1 : h < 5 ? (h < NIGHT_HOURS ? 1 : 0) : Math.min(1, (h - 5) / 17);
-  const a = Math.PI * (1 - t), x = 160 + 118 * Math.cos(a), y = 122 - 92 * Math.sin(a);
-  const edit = canEdit(k), eve = k < today() || h >= 17 || h < NIGHT_HOURS;
-  const at = (slot, old) => journal(k).find((e) => e.slot === slot)?.createdAt || old, am = at('Sáng', d.amAt), pm = at('Tối', d.pmAt);
-  const foot = (label, done, main) => `<button class="foot ${done ? 'done' : ''} ${main ? 'main' : ''}" data-a="checkin" data-v="${label}" ${edit ? '' : 'disabled'}>
-      <span>${label}</span><b>${done ? `${IC.check}${wrote(done, k)}` : k === today() ? 'Check-in' : 'Viết bù'}</b></button>`;
-  const line = d.score ? `<strong>${esc(d.score)}</strong><small>/10</small>` : `<em>${k === today() ? 'Ngày mới' : 'Chưa chấm'}</em>`;
-  return `<section class="sky">
-    <svg viewBox="0 0 320 128" aria-hidden="true"><path class="arc" d="M42 122A118 92 0 0 1 278 122"/><path class="arc on" pathLength="100" style="stroke-dasharray:${(t * 100).toFixed(1)} 200" d="M42 122A118 92 0 0 1 278 122"/>
-      <circle class="glow" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="22"/><circle class="sun" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10"/></svg>
-    <div class="mid">${line}</div>
-    <div class="feet">${foot('Sáng', am, !eve && !am)}${foot('Tối', pm, eve && !pm)}</div></section>`;
+/** Khung ảnh đầu trang: vuốt trái phải trong ngày. Chưa có ảnh thì nhắc chụp, kèm bài học hôm trước */
+function hero(k, pics, lessons) {
+  const edit = canEdit(k), add = (cls, body) => `<button class="${cls}" data-a="addphoto" data-k="${k}" aria-label="Thêm ảnh">${body}</button>`;
+  if (!pics.length) return `<section class="hero none">${lessons.length ? `<div class="recall"><small>Bài học hôm trước</small><p>${lessons.map(esc).join('<br>')}</p></div>` : ''}
+    ${edit ? add('hask', `${IC.cam}<span>${k === today() ? 'Chụp ảnh ngày hôm nay' : 'Thêm ảnh cho ngày này'}</span>`) : ''}</section>`;
+  return `<section class="hero"><div class="roll">${pics.map((p) => `<button data-a="photo" data-id="${esc(p.id)}" aria-label="Xem ảnh lúc ${esc(when(p))}"><img data-photo="${esc(p.id)}" alt=""><span>${esc([when(p), p.place].filter(Boolean).join(' · '))}</span></button>`).join('')}</div>
+    ${pics.length > 1 ? '<b class="hnum"></b>' : ''}${edit ? add('hadd', IC.plus) : ''}</section>`;
 }
+/** Vẽ lại trang thì vẫn đứng ở ảnh đang xem; mặc định là ảnh mới nhất */
+function placeHero() {
+  const r = $('.roll'); if (!r) return;
+  const l = [...r.children], i = l.findIndex((b) => b.dataset.id === st.hero); r.scrollLeft = (i < 0 ? l.length - 1 : i) * r.clientWidth; countHero(r);
+}
+function countHero(r) { const i = Math.round(r.scrollLeft / r.clientWidth) || 0, n = $('.hnum'); if (n) n.textContent = `${i + 1}/${r.children.length}`; return r.children[i]; }
+document.addEventListener('scroll', (ev) => { if (ev.target.matches?.('.roll') && ev.target.clientWidth) st.hero = countHero(ev.target)?.dataset.id; }, { capture: true, passive: true });
 function card(e) {
   const body = condensed(e) ? groupsHtml(e) : e.parts ? `<p class="mut">${e.parts === '0 ý' ? 'Đã xóa hết ý, còn lời kể gốc' : `Đã tách ra ${esc(e.parts)}`}</p>` : `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`;
   const act = e.old ? `data-a="openold" data-k="${e.date}"` : `data-a="openj" data-id="${esc(e.id)}"`;
@@ -362,7 +363,7 @@ function lookBack(k, old, list) {
   const o = dayGroups(k), full = GKEYS.filter((g) => lines(o[g]).length), rest = GKEYS.filter((g) => !full.includes(g)), n = list.length + (old ? 1 : 0), raws = rawsOf(k);
   const row = (cls, act, name, note, body) => `<div class="grp ${cls}" ${act}><button ${act} aria-label="${name}, xem chi tiết"><b>${name}</b><span>${note}</span>${IC.right}</button>${body}</div>`;
   return `<section><h2>Nhìn lại</h2>${full.length || raws.length ? `<article class="jr look">${full.map((g) => row(GROUPS[g][1], `data-a="grp" data-k="${k}" data-v="${g}"`, GROUPS[g][0], '', `<ul>${lines(o[g]).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`)).join('')}
-      ${raws.map((e) => row('todo', `data-a="openj" data-id="${esc(e.id)}"`, 'Chưa sắp xếp', wrote(e.createdAt, k), `<p class="rawcut">${esc(e.raw)}</p>`)).join('')}</article>` : '<p class="empty">Chưa có gì. Chạm Sáng, Tối hoặc nút + rồi cứ nói thoải mái.</p>'}
+      ${raws.map((e) => row('todo', `data-a="openj" data-id="${esc(e.id)}"`, 'Chưa sắp xếp', wrote(e.createdAt, k), `<p class="rawcut">${esc(e.raw)}</p>`)).join('')}</article>` : '<p class="empty">Chưa có gì. Chạm nút + rồi cứ nói thoải mái.</p>'}
     ${rest.length ? `<div class="adds">${rest.map((g) => `<button class="${GROUPS[g][1]}" data-a="grp" data-k="${k}" data-v="${g}" aria-label="Thêm ${GROUPS[g][0]}">${IC.plus}${GROUPS[g][0]}</button>`).join('')}</div>` : ''}
     ${n ? `<button class="allj" data-a="allj" data-k="${k}">Xem ${n} lần ghi và lời kể gốc${IC.right}</button>` : ''}</section>`;
 }
@@ -395,18 +396,17 @@ function commitGrp() {
   return was.length || made ? () => { was.forEach((e) => save(T_JOURNAL, e)); days.forEach((d) => save(T_DAY, d)); if (made) remove(T_JOURNAL, made); refresh(); } : null;
 }
 function viewToday() {
-  const k = st.date, d = day(k), list = journal(k), pics = photos(k), old = oldPost(k), edit = canEdit(k);
+  const k = st.date, d = day(k), list = journal(k), pics = photos(k), old = oldPost(k);
   const lessons = lines(dayGroups(addDays(k, -1)).lesson);
   return `<div class="datebar"><button class="ico" data-a="shift" data-v="-1" aria-label="Ngày trước">${IC.left}</button>
-      <h1>${esc(dayName(k))}<small>${esc(fmt(k, { day: 'numeric', month: 'long', year: 'numeric' }))}</small></h1>
+      <h1>${esc(dayName(k))}<small>${esc(fmt(k, { day: 'numeric', month: 'long', year: 'numeric' }))}${d.score ? ` · ${esc(d.score)}/10 điểm` : ''}</small></h1>
       <button class="ico" data-a="shift" data-v="1" aria-label="Ngày sau">${IC.right}</button></div>
-    ${k > today() ? planSection(k) + tlSection(k) + '<button class="ghost back" data-a="tab" data-v="today">Về hôm nay</button>' : `${sky(k, d)}
+    ${k > today() ? planSection(k) + tlSection(k) + '<button class="ghost back" data-a="tab" data-v="today">Về hôm nay</button>' : `${hero(k, pics, lessons)}
     ${planSection(k)}
     ${tlSection(k)}
     ${extCard(k)}
-    ${lessons.length ? `<section><h2>Bài học hôm trước</h2><blockquote>${lessons.map(esc).join('<br>')}</blockquote></section>` : ''}
+    ${lessons.length && pics.length ? `<section><h2>Bài học hôm trước</h2><blockquote>${lessons.map(esc).join('<br>')}</blockquote></section>` : ''}
     ${lookBack(k, old, list)}
-    ${pics.length || edit ? `<section><h2>Ảnh</h2>${strip(pics)}${edit ? `<button class="ghost" data-a="addphoto" data-k="${k}">${IC.cam}Thêm ảnh</button>` : ''}</section>` : ''}
     ${installHint()}`}`;
 }
 function installHint() {
@@ -519,14 +519,14 @@ const splitRaw = (raw) => { const i = raw.lastIndexOf(OWN); return i < 0 ? [raw,
 /** Các ý tự gõ: không do AI viết ra từ bản gốc */
 const handOf = (s) => { const own = splitRaw(s.raw)[1]; return Object.fromEntries(GKEYS.map((g) => { const ai = lines(s.base[g]).filter((x) => !own.includes(x)); return [g, lines(s.groups[g]).filter((x) => !ai.includes(x))]; })); };
 function paintJournal(s) {
-  const title = (s.slot ? `Check-in ${s.slot.toLowerCase()}` : 'Ghi thêm') + suffix(s.k), has = condensed(s.groups);
+  const title = (s.slot ? `Check-in ${s.slot.toLowerCase()}` : 'Viết nhật ký') + suffix(s.k), has = condensed(s.groups);
   if (!canEdit(s.k)) return openSheet(s, title, `${groupsHtml(s.groups)}${s.raw ? `<h2>Bản gốc</h2><p class="raw">${esc(s.raw)}</p>` : ''}`);
   openSheet(s, title, `
     ${extNote(s)}${s.slot === 'Tối' ? '<div id="evplan"></div>' : ''}<div id="grps">${GKEYS.filter((g) => lines(s.groups[g]).length).map((g) => grpBox(g, s.groups[g])).join('')}</div>
     <div id="adds" role="group" aria-label="Tự gõ theo nhóm"></div>
-    ${s.raw && condensed(s.base) ? '<h2>Bản gốc</h2>' : ''}<textarea id="raw" rows="${has ? 4 : 9}" data-draft="${esc(s.draft)}" placeholder="${esc(PH[s.slot] || 'Vừa có chuyện gì?')}" aria-label="Nội dung nhật ký">${esc(s.raw)}</textarea>
+    ${s.raw && condensed(s.base) ? '<h2>Bản gốc</h2>' : ''}<textarea id="raw" rows="${has ? 4 : 9}" data-draft="${esc(s.draft)}" placeholder="${esc(PH[s.slot] || 'Hôm nay có gì? Làm được gì, chưa được gì, định làm gì?')}" aria-label="Nội dung nhật ký">${esc(s.raw)}</textarea>
     ${has ? '' : '<p class="hint">Nói một lượt mọi thứ: mấy giờ làm gì, điều tốt, điều chưa tốt, bài học, hôm nay hay thứ sáu định làm gì. AI tự tách vào từng mục. Muốn tự gõ thì chạm một nhóm ở trên.</p>'}
-    ${s.slot === 'Tối' ? '<h2>Chấm điểm ngày này</h2><div class="scale ten" id="score"></div>' : ''}`,
+    ${s.slot !== 'Sáng' ? '<h2>Chấm điểm ngày này</h2><div class="scale ten" id="score"></div>' : ''}`,
   `${s.id || s.old ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${condensed(s.base) ? 'Sắp xếp lại' : 'Nhờ AI sắp xếp'}</button>`);
   paintAdds(); paintScale(); paintEve();
 }
@@ -583,7 +583,7 @@ function paintReview(s, focus = -1) {
   $('#sheet .body').scrollTop = y; if (focus >= 0) $(`[data-pt="${focus}"]`)?.focus();
 }
 const repaint = (focus) => (sheet.type === 'tl' ? paintTl(sheet) : sheet.opts ? paintReview(sheet, focus) : paintItems(sheet, focus));
-const scoreChanged = (s) => s.slot === 'Tối' && s.score !== (Number(day(s.k).score) || 0);
+const scoreChanged = (s) => s.slot !== 'Sáng' && s.score !== (Number(day(s.k).score) || 0);
 function saveJournal() {
   const s = sheet, now = new Date().toISOString(), row = { id: s.id || uid(), date: s.k, slot: s.slot, raw: s.raw };
   if (s.raw.length > 45000) return toast('Bài quá dài, hãy tách làm hai');
@@ -669,9 +669,9 @@ function goDay(k, dir) {
 }
 const PULL = 72; let pull = null;
 document.addEventListener('touchstart', (ev) => {
-  pull = null; const el = ev.target.closest?.('.slides, .strip');
-  if (!el || ev.touches.length > 1 || st.locked || $('#phf') || (el.matches('.strip') && st.tab !== 'today')) return;
-  const t = ev.touches[0], k = el.matches('.slides') ? album.date : st.date;
+  pull = null; const el = ev.target.closest?.('.slides');
+  if (!el || ev.touches.length > 1 || st.locked || $('#phf')) return;
+  const t = ev.touches[0], k = album.date;
   pull = { x: t.clientX, y: t.clientY, k, dir: 0, on: false, first: el.scrollLeft <= 2, last: el.scrollLeft >= el.scrollWidth - el.clientWidth - 2 };
 }, { passive: true });
 document.addEventListener('touchmove', (ev) => {
@@ -705,11 +705,18 @@ async function checkServer() {
 function paintLock() {
   const T = { login: 'Nhập mã PIN', check: 'Đang kết nối…', new: lock.first ? 'Nhập lại PIN lần nữa' : 'Đặt mã PIN 6 số', nosetup: 'Máy chủ chưa sẵn sàng', offline: 'Chưa kết nối được' };
   const pad = lock.mode === 'login' || lock.mode === 'new';
-  $('#lock').innerHTML = `<div class="lk"><img src="icons/icon-192.png" alt="" width="72" height="72"><h1>${T[lock.mode]}</h1>
-    ${pad ? `<div class="dots" aria-label="Đã nhập ${lock.pin.length} trên 6 số">${Array.from({ length: 6 }, (_, i) => `<i class="${i < lock.pin.length ? 'on' : ''}"></i>`).join('')}</div>` : ''}
-    <p role="alert">${esc(lock.busy ? 'Đang kiểm tra…' : lock.mode === 'nosetup' ? 'Hãy chạy hàm setup trong Apps Script, rồi thử lại.' : lock.msg)}</p>
-    ${pad ? `<div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, 'x'].map((n) => (n === '' ? '<span></span>' : `<button data-a="key" data-v="${n}" ${n === 'x' ? 'aria-label="Xóa số"' : ''}>${n === 'x' ? IC.back : n}</button>`)).join('')}</div>`
-    : lock.mode === 'check' ? '' : '<button class="primary" data-a="recheck">Thử lại</button>'}</div>`;
+  const kind = pad ? 'pad' : lock.mode === 'check' ? 'wait' : 'retry', box = $('#lock');
+  if (!$('.lk', box)) box.innerHTML = '<div class="lk"><img src="icons/icon-192.png?v=2" alt="" width="72" height="72"><h1></h1><div class="dots"></div><p role="alert"></p><div class="lkeys"></div></div>';
+  // Chỉ đổi phần cần đổi: vẽ lại cả khung thì icon nháy mỗi lần gõ số
+  $('h1', box).textContent = T[lock.mode];
+  const dots = $('.dots', box); dots.hidden = !pad; dots.setAttribute('aria-label', `Đã nhập ${lock.pin.length} trên 6 số`);
+  if (!dots.children.length) dots.innerHTML = '<i></i>'.repeat(6);
+  [...dots.children].forEach((d, n) => d.classList.toggle('on', n < lock.pin.length));
+  $('p', box).textContent = lock.busy ? 'Đang kiểm tra…' : lock.mode === 'nosetup' ? 'Hãy chạy hàm setup trong Apps Script, rồi thử lại.' : lock.msg;
+  const keys = $('.lkeys', box); if (keys.dataset.kind === kind) return;
+  keys.dataset.kind = kind;
+  keys.innerHTML = pad ? `<div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, 'x'].map((n) => (n === '' ? '<span></span>' : `<button data-a="key" data-v="${n}" ${n === 'x' ? 'aria-label="Xóa số"' : ''}>${n === 'x' ? IC.back : n}</button>`)).join('')}</div>`
+    : kind === 'wait' ? '' : '<button class="primary" data-a="recheck">Thử lại</button>';
 }
 async function key(v) {
   if (lock.busy) return;
@@ -741,8 +748,7 @@ const ACT = {
   week(b) { st.week = Math.min(0, st.week + +b.dataset.v); paintLog(); scrollTo(0, 0); },
   sync() { syncNow(); if (sheet?.type === 'settings') toast('Đang đồng bộ'); },
   ext(b) { openExt(b.dataset.k); }, settings: openSettings, close: closeSheet,
-  quick() { if (st.tab === 'today' && st.date > today()) return openPlan(st.date); openJournal(null, st.tab === 'today' && canEdit(st.date) ? st.date : today(), ''); },
-  checkin(b) { const v = b.dataset.v; const old = oldPost(st.date); openJournal(journal(st.date).find((e) => e.slot === v) || (old?.slot === v ? old : null), st.date, v); },
+  quick() { if (st.tab === 'today' && st.date > today()) return openPlan(st.date); const k = st.tab === 'today' && canEdit(st.date) ? st.date : today(); openJournal(null, k, ['', 'Tối', 'Sáng'].find((v) => drafts[`${k}:nk:${v}`]) || ''); }, // còn nháp check-in kiểu cũ thì mở lại
   plan(b) { openPlan(b.dataset.k); }, queue: openQueue,
   qadd() {
     const s = sheet; s.raw = $('#raw').value.trim(); const have = queued().map((p) => p.text.toLowerCase()), l = [...new Set(lines(s.raw))].filter((x) => !have.includes(x.toLowerCase()));
@@ -801,7 +807,7 @@ const ACT = {
     if (s.id || s.old) return toast('Muốn bỏ bài này thì bấm nút thùng rác');
     if (!scoreChanged(s) && s.slot === 'Tối' && plans(s.k).some(isDone)) { if (!day(s.k).pmAt) save(T_DAY, { id: s.k, pmAt: new Date().toISOString() }); closeSheet(); return toast('Đã lưu'); }
     if (!scoreChanged(s)) return toast('Nói hoặc viết vài câu trước nhé');
-    save(T_DAY, { id: s.k, score: s.score || '', pmAt: s.score ? day(s.k).pmAt || new Date().toISOString() : '' }); closeSheet(); toast(s.score ? 'Đã lưu điểm' : 'Đã bỏ điểm');
+    save(T_DAY, { id: s.k, score: s.score || '', ...(s.slot === 'Tối' ? { pmAt: s.score ? day(s.k).pmAt || new Date().toISOString() : '' } : {}) }); closeSheet(); toast(s.score ? 'Đã lưu điểm' : 'Đã bỏ điểm');
   },
   tledit(b) { openTl(b.dataset.k); }, telltl() { openJournal(null, st.date, ''); $('#raw').placeholder = 'Ví dụ: bảy rưỡi dậy, tám giờ tới mười giờ dựng video, trưa ăn với Hà…'; },
   tladd() { readItems(); sheet.tl.push({ date: sheet.k, start: '', end: '', text: '' }); repaint(); const l = $$('#sheet [data-ts]'); l[l.length - 1].focus(); },
@@ -829,7 +835,7 @@ const ACT = {
   photo(b) { openAlbum(b.dataset.id); }, editphoto: editInfo, cancelinfo: paintInfo, here,
   place(b) { const old = [...DB[T_PHOTO], ...PENDING.values()].find((x) => x.place === b.dataset.v); $('#phf').p.value = b.dataset.v; album.gps = old?.gps || ''; },
   slide(b) { const s = $('#viewer .slides'), v = +b.dataset.v; if (!album.ids[album.i + v]) return goDay(beyond(album.date, v), v); s.scrollTo({ left: (album.i + +b.dataset.v) * s.clientWidth, behavior: 'smooth' }); },
-  closeview() { $('#viewer').hidden = true; $('#viewer').innerHTML = ''; if (!sheet) document.body.classList.remove('modal'); },
+  closeview() { if (!$('#viewer').hidden && st.tab === 'today' && album.date === st.date) { st.hero = album.ids[album.i]; placeHero(); } $('#viewer').hidden = true; $('#viewer').innerHTML = ''; if (!sheet) document.body.classList.remove('modal'); },
   async delphoto(b) {
     if (!confirm('Xóa ảnh này? Ảnh sẽ vào thùng rác của Drive.')) return;
     const next = album.ids[album.i + 1] || album.ids[album.i - 1];
@@ -886,7 +892,7 @@ document.addEventListener('keydown', (ev) => {
 $('#file').addEventListener('change', async (ev) => {
   const files = [...ev.target.files]; let bad = 0;
   if (files.length) toast(`Đang thêm ${files.length} ảnh`);
-  for (const f of files) { try { await addPhoto(photoDay, f); } catch (e) { bad++; } refresh(); }
+  for (const f of files) { try { st.hero = await addPhoto(photoDay, f); } catch (e) { bad++; } refresh(); }
   if (files.length) toast(bad ? `${bad} ảnh không đọc được` : `Đã thêm ${files.length} ảnh`);
 });
 

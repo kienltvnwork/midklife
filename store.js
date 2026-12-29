@@ -128,7 +128,7 @@ async function addPhoto(date, file) {
   if (!p.takenAt) p.takenAt = localISO(new Date(Math.min(file.lastModified || Date.now(), Date.now())));
   await photoStore('readwrite', (s) => s.put({ ...p, blob, pending: true }));
   PENDING.set(p.id, p); URLS.set(p.id, URL.createObjectURL(blob));
-  scheduleFlush();
+  scheduleFlush(); return p.id;
 }
 /** Sửa giờ chụp, vị trí, tọa độ */
 async function editPhoto(id, patch) {
