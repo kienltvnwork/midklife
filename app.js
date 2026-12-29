@@ -8,7 +8,7 @@ const IC = {
   book: svg('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'), gear: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
   left: svg('<path d="m14 6-6 6 6 6"/>'), right: svg('<path d="m10 6 6 6-6 6"/>'), close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
-  check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+  check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), pin: svg('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'), edit: svg('<path d="M5 19l1-4L16.5 4.5l3 3L9 18zM14 7l3 3"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
   trash: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'), list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'), table: svg('<path d="M4 5h16v14H4zM4 10h16M10 5v14M15 5v14"/>'),
   group: svg('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), cal: svg('<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'),
   spark: svg('<path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5v5M16 18h5"/>'), back: svg('<path d="M20 6H9l-6 6 6 6h11zM12 9.5l5 5M17 9.5l-5 5"/>'),
@@ -34,6 +34,23 @@ function oldGroups(k) {
   if (d.note) o.side.push(...lines(d.note));
   return Object.fromEntries(GKEYS.map((g) => [g, o[g].join('\n')]));
 }
+/** Phần kiểu cũ của một ngày, coi như một bài nhật ký để sửa, xóa hoặc nhờ AI gọn lại. Lưu xong thì thành bài kiểu mới */
+function oldPost(k) {
+  const g = oldGroups(k), d = day(k); if (!condensed(g)) return null;
+  const slot = d.pmAt && !journal(k).some((e) => e.slot === 'Tối') ? 'Tối' : '';
+  return { ...g, id: '', old: true, date: k, slot, createdAt: d.pmAt || entries(k)[0]?.createdAt || d.updatedAt || '',
+    raw: GKEYS.filter((x) => lines(g[x]).length).map((x) => `${GROUPS[x][0]}: ${lines(g[x]).join('\n')}`).join('\n\n') };
+}
+const OLD_DAY = ['p1', 'p1done', 'p2', 'p2done', 'p3', 'p3done', 'note'];
+/** Bỏ phần kiểu cũ; trả về hàm hoàn tác */
+function clearOld(k) {
+  const list = entries(k).map((e) => ({ ...e })), d = day(k), was = Object.fromEntries(OLD_DAY.filter((f) => d[f]).map((f) => [f, d[f]]));
+  list.forEach((e) => remove(T_ENTRY, e.id));
+  const has = Object.keys(was).length; if (has) save(T_DAY, { id: k, ...Object.fromEntries(Object.keys(was).map((f) => [f, ''])) });
+  return () => { list.forEach((e) => save(T_ENTRY, e)); if (has) save(T_DAY, { id: k, ...was }); };
+}
+/** Giờ viết; viết bù cho ngày khác thì ghi ngày viết */
+const wrote = (iso, k) => { const t = new Date(iso); if (isNaN(t)) return ''; t.setHours(t.getHours() - NIGHT_HOURS); return dkey(t) === k ? hm(iso) : `viết ${dm(dkey(t))}`; };
 const groupsHtml = (o) => GKEYS.filter((g) => lines(o[g]).length).map((g) => `<div class="grp ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3><ul>${lines(o[g]).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('');
 
 let toastTimer, undo = null;
@@ -73,7 +90,9 @@ function loadImages(root) {
     photoURL(img.dataset.photo).then((u) => { img.src = u; }).catch(() => { img.closest('button')?.classList.add('miss'); });
   }
 }
-const strip = (list) => (list.length ? `<div class="strip">${list.map((p) => `<button data-a="photo" data-id="${esc(p.id)}" aria-label="Xem ảnh"><img data-photo="${esc(p.id)}" alt=""></button>`).join('')}</div>` : '');
+/** Giờ chụp; ảnh chụp khác ngày của trang nhật ký thì kèm ngày */
+const when = (p) => { const t = takenOf(p); return t.slice(11, 16) + (t && t.slice(0, 10) !== p.date ? `, ${dm(t.slice(0, 10))}` : ''); };
+const strip = (list) => (list.length ? `<div class="strip">${list.map((p) => `<button data-a="photo" data-id="${esc(p.id)}" aria-label="Xem ảnh lúc ${esc(when(p))}"><img data-photo="${esc(p.id)}" alt=""><span>${esc(when(p))}</span></button>`).join('')}</div>` : '');
 
 /* ---------- Hôm nay ---------- */
 function sky(k, d) {
@@ -84,7 +103,7 @@ function sky(k, d) {
   const edit = canEdit(k), eve = k < today() || h >= 17 || h < NIGHT_HOURS;
   const at = (slot, old) => journal(k).find((e) => e.slot === slot)?.createdAt || old, am = at('Sáng', d.amAt), pm = at('Tối', d.pmAt);
   const foot = (label, done, main) => `<button class="foot ${done ? 'done' : ''} ${main ? 'main' : ''}" data-a="checkin" data-v="${label}" ${edit ? '' : 'disabled'}>
-      <span>${label}</span><b>${done ? `${IC.check}${hm(done)}` : edit ? 'Check-in' : 'Bỏ lỡ'}</b></button>`;
+      <span>${label}</span><b>${done ? `${IC.check}${wrote(done, k)}` : k === today() ? 'Check-in' : 'Viết bù'}</b></button>`;
   const line = d.score ? `<strong>${esc(d.score)}</strong><small>/10</small>` : `<em>${k === today() ? 'Ngày mới' : 'Chưa chấm'}</em>`;
   return `<section class="sky">
     <svg viewBox="0 0 320 128" aria-hidden="true"><path class="arc" d="M42 122A118 92 0 0 1 278 122"/><path class="arc on" pathLength="100" style="stroke-dasharray:${(t * 100).toFixed(1)} 200" d="M42 122A118 92 0 0 1 278 122"/>
@@ -94,7 +113,8 @@ function sky(k, d) {
 }
 function card(e) {
   const body = condensed(e) ? groupsHtml(e) : `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`;
-  return `<article class="jr" data-a="openj" data-id="${esc(e.id)}"><button data-a="openj" data-id="${esc(e.id)}"><b>${esc(e.slot || 'Ghi thêm')}</b><span>${hm(e.createdAt)}</span>${IC.right}</button>${body}</article>`;
+  const act = e.old ? `data-a="openold" data-k="${e.date}"` : `data-a="openj" data-id="${esc(e.id)}"`;
+  return `<article class="jr" ${act}><button ${act}><b>${esc(e.slot || 'Ghi thêm')}</b><span>${wrote(e.createdAt, e.date)}</span>${IC.right}</button>${body}</article>`;
 }
 /** Mọi thứ của một ngày, gộp theo nhóm */
 function dayGroups(k) {
@@ -102,16 +122,15 @@ function dayGroups(k) {
   return Object.fromEntries(GKEYS.map((g) => [g, all.flatMap((o) => lines(o[g])).join('\n')]));
 }
 function viewToday() {
-  const k = st.date, d = day(k), list = journal(k), pics = photos(k), old = oldGroups(k), edit = canEdit(k);
+  const k = st.date, d = day(k), list = journal(k), pics = photos(k), old = oldPost(k), edit = canEdit(k);
   const lessons = lines(dayGroups(addDays(k, -1)).lesson);
   return `<div class="datebar"><button class="ico" data-a="shift" data-v="-1" aria-label="Ngày trước">${IC.left}</button>
       <h1>${esc(dayName(k))}<small>${esc(fmt(k, { day: 'numeric', month: 'long', year: 'numeric' }))}</small></h1>
       <button class="ico" data-a="shift" data-v="1" aria-label="Ngày sau" ${k >= today() ? 'disabled' : ''}>${IC.right}</button></div>
     ${sky(k, d)}
-    ${edit ? '' : `<p class="hint">Chỉ viết bù được trong ${BACKFILL} ngày, nên ngày này chỉ để xem.</p>`}
     ${lessons.length ? `<section><h2>Bài học hôm trước</h2><blockquote>${lessons.map(esc).join('<br>')}</blockquote></section>` : ''}
-    <section><h2>Nhật ký</h2>${list.map(card).join('')}${condensed(old) ? `<article class="jr">${groupsHtml(old)}</article>` : ''}
-      ${list.length || condensed(old) ? '' : `<p class="empty">${edit ? 'Chưa có gì. Chạm Check-in hoặc nút + rồi cứ nói thoải mái.' : 'Không có ghi chép.'}</p>`}</section>
+    <section><h2>Nhật ký</h2>${[...(old ? [old] : []), ...list].map(card).join('')}
+      ${list.length || old ? '' : `<p class="empty">Chưa có gì. Chạm Sáng, Tối hoặc nút + rồi cứ nói thoải mái.</p>`}</section>
     ${pics.length || edit ? `<section><h2>Ảnh</h2>${strip(pics)}${edit ? `<button class="ghost" data-a="addphoto" data-k="${k}">${IC.cam}Thêm ảnh</button>` : ''}</section>` : ''}
     ${installHint()}`;
 }
@@ -159,9 +178,9 @@ function monthView() {
   return navbar('month', `<b>Tháng ${first.getMonth() + 1}</b> ${first.getFullYear()}`, summary(used), st.month, 'Tháng') + `
     <div class="cal">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<i>${WD[i]}</i>`).join('')}${'<span></span>'.repeat((first.getDay() + 6) % 7)}${keys.map((k) => {
     const d = day(k), o = dayGroups(k), has = used.includes(k);
-    return `<button data-a="calday" data-k="${k}" ${has ? '' : 'disabled'} aria-pressed="${k === sel}" class="${k === today() ? 'now' : ''}" style="--s:${(Number(d.score) || 0) * 6}%" aria-label="Ngày ${dm(k)}${d.score ? `, ${esc(d.score)} điểm` : ''}">
+    return `<button data-a="calday" data-k="${k}" ${canEdit(k) ? '' : 'disabled'} aria-pressed="${k === sel}" class="${k === today() ? 'now' : ''}" style="--s:${(Number(d.score) || 0) * 6}%" aria-label="Ngày ${dm(k)}${d.score ? `, ${esc(d.score)} điểm` : ''}">
       <small>${+k.slice(8)}</small><b>${esc(d.score || '')}</b><span>${GKEYS.filter((g) => o[g]).map((g) => `<em class="${GROUPS[g][1]}"></em>`).join('')}</span></button>`;
-  }).join('')}</div>${sel ? dayBlock(sel) : '<p class="empty">Tháng này chưa có gì.</p>'}`;
+  }).join('')}</div>${sel ? dayBlock(sel) + (hasDay(sel) ? '' : `<button class="ghost" data-a="open" data-k="${sel}">Viết cho ngày này</button>`) : '<p class="empty">Tháng này chưa có gì.</p>'}`;
 }
 const hasDay = (k) => journal(k).length || condensed(oldGroups(k)) || day(k).score || photos(k).length;
 function logList() {
@@ -200,8 +219,8 @@ const PH = { 'Sáng': 'Sáng nay bạn thấy thế nào? Hôm nay định làm 
 
 /** Mở bài mới (chỉ có k, slot) hoặc bài đã lưu (e) */
 function openJournal(e, k, slot) {
-  const s = { type: 'journal', id: e?.id || '', k: e?.date || k, slot: e ? e.slot : slot };
-  s.draft = s.id || `${s.k}:nk:${s.slot}`;
+  const s = { type: 'journal', id: e?.id || '', k: e?.date || k, slot: e ? e.slot : slot, old: !!e?.old, createdAt: e?.createdAt || '' };
+  s.draft = s.id || (s.old ? `${s.k}:cu` : `${s.k}:nk:${s.slot}`);
   s.raw = drafts[s.draft] ?? e?.raw ?? '';
   s.groups = e ? Object.fromEntries(GKEYS.map((g) => [g, e[g] || ''])) : {};
   s.score = Number(day(s.k).score) || 0;
@@ -216,7 +235,7 @@ function paintJournal(s) {
     ${has ? '<h2>Bản gốc</h2>' : ''}<textarea id="raw" rows="${has ? 4 : 9}" data-draft="${esc(s.draft)}" placeholder="${esc(PH[s.slot] || 'Vừa có chuyện gì?')}" aria-label="Nội dung nhật ký">${esc(s.raw)}</textarea>
     ${has ? '' : '<p class="hint">Bấm micro trên bàn phím rồi cứ nói thoải mái, AI sẽ gọn lại giúp.</p>'}
     ${s.slot === 'Tối' ? '<h2>Chấm điểm ngày này</h2><div class="scale ten" id="score"></div>' : ''}`,
-  `${s.id ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${has ? 'Gọn lại lần nữa' : 'Nhờ AI gọn lại'}</button>`);
+  `${s.id || s.old ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${has ? 'Gọn lại lần nữa' : 'Nhờ AI gọn lại'}</button>`);
   paintScale();
 }
 function paintScale() {
@@ -245,15 +264,17 @@ function paintOptions() {
     <button class="ghost" data-a="ai">${IC.spark}Viết lại 3 bản khác</button>`,
   '<button class="ghost" data-a="backraw">Sửa bài gốc</button><button class="primary" data-a="savepick">Lưu vào nhật ký</button>');
 }
+const scoreChanged = (s) => s.slot === 'Tối' && s.score !== (Number(day(s.k).score) || 0);
 function saveJournal() {
   const s = sheet, now = new Date().toISOString(), row = { id: s.id || uid(), date: s.k, slot: s.slot, raw: s.raw };
   if (s.raw.length > 45000) return toast('Bài quá dài, hãy tách làm hai');
   GKEYS.forEach((g) => { row[g] = s.groups[g] || ''; });
-  if (!s.id) row.createdAt = now;
+  if (!s.id) row.createdAt = s.createdAt || now;
+  if (s.old) clearOld(s.k); // nội dung đã chuyển sang bài mới
   save(T_JOURNAL, row);
   const d = { id: s.k }, f = { 'Sáng': 'amAt', 'Tối': 'pmAt' }[s.slot];
   if (f && !day(s.k)[f]) d[f] = now;
-  if (s.slot === 'Tối' && s.score && s.score !== Number(day(s.k).score)) d.score = s.score;
+  if (scoreChanged(s)) d.score = s.score || '';
   if (Object.keys(d).length > 1) save(T_DAY, d);
   setDraft(s.draft, ''); closeSheet(); toast('Đã lưu vào nhật ký');
 }
@@ -267,11 +288,54 @@ function openSettings() {
     <h2>Bảo mật</h2>${row('Đổi mã PIN', 'pinform')}<div id="pinform"></div>${row('Khóa ngay', 'lock')}${row('Xóa dữ liệu trên máy này', 'forget', 'Dữ liệu trên Google Sheet vẫn còn')}`);
 }
 
+/* ---------- Album ảnh ---------- */
+const album = { ids: [], i: 0, date: '' };
+const photoOf = (id) => PENDING.get(id) || DB[T_PHOTO].find((p) => p.id === id);
+function openAlbum(id) {
+  const p = photoOf(id); if (!p) return;
+  Object.assign(album, { date: p.date, ids: photos(p.date).map((x) => x.id) }); album.i = Math.max(0, album.ids.indexOf(id));
+  $('#viewer').innerHTML = `<div class="slides">${album.ids.map((x) => `<figure><img data-photo="${esc(x)}" alt=""></figure>`).join('')}</div>
+    <header><button class="ico" data-a="closeview" aria-label="Đóng">${IC.close}</button><b aria-live="polite"></b><span></span></header>
+    ${album.ids.length > 1 ? `<button class="ico nav prev" data-a="slide" data-v="-1" aria-label="Ảnh trước">${IC.left}</button><button class="ico nav next" data-a="slide" data-v="1" aria-label="Ảnh sau">${IC.right}</button>` : ''}<footer></footer>`;
+  $('#viewer').hidden = false; document.body.classList.add('modal');
+  const s = $('#viewer .slides'); s.scrollLeft = album.i * s.clientWidth;
+  s.addEventListener('scroll', () => { const i = Math.round(s.scrollLeft / s.clientWidth); if (i !== album.i && album.ids[i]) { album.i = i; paintInfo(); } }, { passive: true });
+  loadImages($('#viewer')); paintInfo();
+}
+const mapLink = (p) => (/^-?[\d.]+,-?[\d.]+$/.test(p.gps || '') ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.gps)}` : '');
+function paintInfo() {
+  const p = photoOf(album.ids[album.i]); if (!p) return;
+  const edit = canEdit(p.date), url = mapLink(p), place = p.place || (url ? 'Xem trên bản đồ' : '');
+  $('#viewer header b').textContent = album.ids.length > 1 ? `${album.i + 1} / ${album.ids.length}` : '';
+  $('#viewer header span').innerHTML = edit ? `<button class="ico danger" data-a="delphoto" data-id="${esc(p.id)}" aria-label="Xóa ảnh">${IC.trash}</button>` : '';
+  $$('#viewer .nav').forEach((b) => { b.disabled = !album.ids[album.i + +b.dataset.v]; });
+  $('#viewer footer').innerHTML = `<div class="pinfo"><p><b>${esc(when(p))}</b>${place ? (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${IC.pin}${esc(place)}</a>` : `<span>${IC.pin}${esc(place)}</span>`) : edit ? '<span class="mut">Chưa có vị trí</span>' : ''}</p>
+    ${edit ? `<button class="ico" data-a="editphoto" aria-label="Sửa giờ chụp và vị trí">${IC.edit}</button>` : ''}</div>`;
+}
+function editInfo() {
+  const p = photoOf(album.ids[album.i]), seen = [...DB[T_PHOTO], ...PENDING.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((x) => x.place).filter(Boolean);
+  album.gps = p.gps || '';
+  $('#viewer footer').innerHTML = `<form id="phf"><label>Giờ chụp<input type="datetime-local" name="t" value="${esc(takenOf(p))}" required></label>
+    <label>Vị trí<input type="text" name="p" value="${esc(p.place || '')}" maxlength="200" placeholder="Ví dụ: Quán cà phê Hồ Tây" autocomplete="off"></label>
+    <div class="places"><button type="button" data-a="here">${IC.pin}Chỗ tôi đang đứng</button>${[...new Set(seen)].filter((x) => x !== p.place).slice(0, 5).map((x) => `<button type="button" data-a="place" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div class="acts"><button type="button" class="ghost" data-a="cancelinfo">Hủy</button><button class="primary">Lưu</button></div></form>`;
+}
+function here(b) {
+  if (!navigator.geolocation) return toast('Máy này không cho lấy vị trí');
+  const f = $('#phf'), id = album.ids[album.i]; b.disabled = true; toast('Đang lấy vị trí');
+  navigator.geolocation.getCurrentPosition(async (g) => {
+    const gps = `${g.coords.latitude.toFixed(6)},${g.coords.longitude.toFixed(6)}`, r = await api('place.find', { gps }).catch(() => ({}));
+    if (!f.isConnected || album.ids[album.i] !== id) return;
+    album.gps = gps; b.disabled = false; if (r.place) f.p.value = r.place;
+    toast(r.place ? 'Đã điền vị trí' : 'Đã lấy tọa độ, bạn tự điền tên chỗ này nhé');
+  }, () => { b.disabled = false; toast('Chưa được phép lấy vị trí'); }, { enableHighAccuracy: true, timeout: 15000 });
+}
+
 /* ---------- Khóa PIN ---------- */
 const lock = { pin: '', first: '', mode: 'login', msg: '', busy: false };
 function showLock() {
   st.locked = true; Object.assign(lock, { pin: '', first: '', msg: '', busy: false, mode: LS.get('pin', null) ? 'login' : 'check' });
-  $('#app').hidden = true; $('#sheet').style.visibility = 'hidden'; $('#viewer').hidden = true; $('#lock').hidden = false; document.activeElement?.blur?.();
+  $('#app').hidden = true; $('#sheet').style.visibility = 'hidden'; ACT.closeview(); $('#lock').hidden = false; document.activeElement?.blur?.();
   paintLock();
   if (lock.mode === 'check') checkServer();
 }
@@ -322,28 +386,42 @@ const ACT = {
   sync() { syncNow(); if (sheet?.type === 'settings') toast('Đang đồng bộ'); },
   settings: openSettings, close: closeSheet,
   quick() { openJournal(null, st.tab === 'today' && canEdit(st.date) ? st.date : today(), ''); },
-  checkin(b) { const v = b.dataset.v; openJournal(journal(st.date).find((e) => e.slot === v), st.date, v); },
+  checkin(b) { const v = b.dataset.v; const old = oldPost(st.date); openJournal(journal(st.date).find((e) => e.slot === v) || (old?.slot === v ? old : null), st.date, v); },
+  openold(b) { const o = oldPost(b.dataset.k); if (o) openJournal(o); },
   openj(b) { const e = DB[T_JOURNAL].find((x) => x.id === b.dataset.id); if (e) openJournal(e); },
   ai: askAI, pick(b) { sheet.pick = +b.dataset.v; $$('#sheet .opt').forEach((x, i) => x.setAttribute('aria-checked', i === sheet.pick)); },
   backraw() { paintJournal(sheet); },
   savepick() { sheet.groups = { ...sheet.opts[sheet.pick] }; saveJournal(); },
-  saveraw() { readJournal(); if (!sheet.raw && !condensed(sheet.groups)) return toast('Nói hoặc viết vài câu trước nhé'); saveJournal(); },
-  score(b) { sheet.score = +b.dataset.v; paintScale(); },
+  saveraw() {
+    const s = sheet; readJournal();
+    if (s.raw || condensed(s.groups)) return saveJournal();
+    if (s.id || s.old) return toast('Muốn bỏ bài này thì bấm nút thùng rác');
+    if (!scoreChanged(s)) return toast('Nói hoặc viết vài câu trước nhé');
+    save(T_DAY, { id: s.k, score: s.score || '', pmAt: s.score ? day(s.k).pmAt || new Date().toISOString() : '' }); closeSheet(); toast(s.score ? 'Đã lưu điểm' : 'Đã bỏ điểm');
+  },
+  score(b) { sheet.score = sheet.score === +b.dataset.v ? 0 : +b.dataset.v; paintScale(); },
   noinstall() { LS.set('noinstall', true); render(); },
   undo() { const f = undo; undo = null; $('#toast').classList.remove('on'); f?.(); },
   del() {
-    const e = { ...DB[T_JOURNAL].find((x) => x.id === sheet.id) }, f = { 'Sáng': 'amAt', 'Tối': 'pmAt' }[e.slot], at = f && day(e.date)[f];
+    const s = sheet;
+    if (s.old) {
+      const back = clearOld(s.k), pm = s.slot && day(s.k).pmAt; if (pm) save(T_DAY, { id: s.k, pmAt: '' });
+      setDraft(s.draft, ''); closeSheet(); return toast('Đã xóa', () => { back(); if (pm) save(T_DAY, { id: s.k, pmAt: pm }); refresh(); });
+    }
+    const e = { ...DB[T_JOURNAL].find((x) => x.id === s.id) }, f = { 'Sáng': 'amAt', 'Tối': 'pmAt' }[e.slot], at = f && day(e.date)[f];
     remove(T_JOURNAL, e.id); if (at) save(T_DAY, { id: e.date, [f]: '' });
     setDraft(e.id, ''); closeSheet(); toast('Đã xóa', () => { save(T_JOURNAL, e); if (at) save(T_DAY, { id: e.date, [f]: at }); refresh(); });
   },
   addphoto(b) { photoDay = b.dataset.k; $('#file').value = ''; $('#file').click(); },
-  photo(b) {
-    const id = b.dataset.id, p = [...DB[T_PHOTO], ...PENDING.values()].find((x) => x.id === id); if (!p) return;
-    $('#viewer').innerHTML = `<img data-photo="${esc(id)}" alt="Ảnh ngày ${esc(p.date)}"><div><button class="ico" data-a="closeview" aria-label="Đóng">${IC.close}</button>${canEdit(p.date) ? `<button class="ico danger" data-a="delphoto" data-id="${esc(id)}" aria-label="Xóa ảnh">${IC.trash}</button>` : ''}</div>`;
-    $('#viewer').hidden = false; loadImages($('#viewer'));
+  photo(b) { openAlbum(b.dataset.id); }, editphoto: editInfo, cancelinfo: paintInfo, here,
+  place(b) { const old = [...DB[T_PHOTO], ...PENDING.values()].find((x) => x.place === b.dataset.v); $('#phf').p.value = b.dataset.v; album.gps = old?.gps || ''; },
+  slide(b) { const s = $('#viewer .slides'); s.scrollTo({ left: (album.i + +b.dataset.v) * s.clientWidth, behavior: 'smooth' }); },
+  closeview() { $('#viewer').hidden = true; $('#viewer').innerHTML = ''; if (!sheet) document.body.classList.remove('modal'); },
+  async delphoto(b) {
+    if (!confirm('Xóa ảnh này? Ảnh sẽ vào thùng rác của Drive.')) return;
+    const next = album.ids[album.i + 1] || album.ids[album.i - 1];
+    await removePhoto(b.dataset.id); ACT.closeview(); refresh(); if (next) openAlbum(next);
   },
-  closeview() { $('#viewer').hidden = true; $('#viewer').innerHTML = ''; },
-  async delphoto(b) { if (!confirm('Xóa ảnh này? Ảnh sẽ vào thùng rác của Drive.')) return; await removePhoto(b.dataset.id); ACT.closeview(); refresh(); },
   export() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(DB, null, 1)], { type: 'application/json' }));
     a.download = `midklife-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -368,7 +446,13 @@ document.addEventListener('input', (ev) => {
   if (t.id === 'q') { st.q = t.value; paintLog(); }
 });
 document.addEventListener('submit', async (ev) => {
-  ev.preventDefault(); if (ev.target.id !== 'pf') return;
+  ev.preventDefault();
+  if (ev.target.id === 'phf') {
+    const f = ev.target, id = album.ids[album.i];
+    try { await editPhoto(id, { takenAt: f.t.value.slice(0, 16), place: f.p.value.trim(), gps: album.gps }); } catch (e) { return toast(e.message); }
+    refresh(); openAlbum(id); return toast('Đã lưu');
+  }
+  if (ev.target.id !== 'pf') return;
   const f = ev.target, a = f.a.value, b = f.b.value;
   if (!/^\d{6}$/.test(b)) return toast('PIN mới phải gồm 6 số');
   try { const r = await api('changePin', { oldPin: a, newPin: b }); if (!r.ok) return toast(r.error); LS.set('token', r.token); await rememberPin(b); $('#pinform').innerHTML = ''; toast('Đã đổi PIN'); } catch (e) { toast(e.message); }
@@ -376,6 +460,7 @@ document.addEventListener('submit', async (ev) => {
 document.addEventListener('keydown', (ev) => {
   if (st.locked) { if (/^\d$/.test(ev.key)) key(ev.key); else if (ev.key === 'Backspace') key('x'); return; }
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.opt')) { ev.preventDefault(); return ACT.pick(ev.target); }
+  if (/^Arrow(Left|Right)$/.test(ev.key) && !$('#viewer').hidden && !$('#phf')) return $(`#viewer .${ev.key === 'ArrowLeft' ? 'prev' : 'next'}:not(:disabled)`)?.click();
   if (ev.key === 'Escape') { if (!$('#viewer').hidden) ACT.closeview(); else if (sheet) ACT.close(); }
 });
 $('#file').addEventListener('change', async (ev) => {

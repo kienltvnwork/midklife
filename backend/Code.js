@@ -25,7 +25,8 @@ const TABLES = {
     ['id', 'ID'], ['date', 'Ngày'], ['slot', 'Buổi'], ['main', 'Việc chính'], ['plus', 'Điểm cộng'], ['minus', 'Điểm trừ'], ['lesson', 'Bài học'],
     ['raw', 'Bản gốc'], ['createdAt', 'Lúc ghi'], ['updatedAt', 'Cập nhật'], ['side', 'Việc phụ'],
   ],
-  'Ảnh': [['id', 'ID'], ['date', 'Ngày'], ['fileId', 'File ID'], ['url', 'Link Drive'], ['createdAt', 'Lúc chụp/thêm']],
+  'Ảnh': [['id', 'ID'], ['date', 'Ngày'], ['fileId', 'File ID'], ['url', 'Link Drive'], ['createdAt', 'Lúc chụp/thêm'],
+    ['takenAt', 'Giờ chụp'], ['place', 'Vị trí'], ['gps', 'Tọa độ']],
 };
 
 // ---------- Cài đặt lần đầu ----------
@@ -70,6 +71,7 @@ function doPost(e) {
       case 'sync': return json_(withLock_(() => sync_(b.ops || [])));
       case 'ai.clean': return json_(aiClean_(b.text, b.slot));
       case 'photo.add': return json_(photoAdd_(b));
+      case 'place.find': return json_({ ok: true, place: placeName_(b.gps) });
       case 'photo.get': return json_(photoGet_(b.id));
       case 'changePin': return json_(withLock_(() => changePin_(b.oldPin, b.newPin)));
       default: return json_({ ok: false, error: 'Không rõ thao tác' });
@@ -185,14 +187,15 @@ function sync_(ops) {
       if (op.id in t.at) t.gone[op.id] = true;
       return;
     }
-    if (op.table === 'Ảnh' || !op.row || !op.row.id) return; // ảnh chỉ thêm qua photo.add
-    const id = String(op.row.id);
+    if (!op.row || !op.row.id) return;
+    const id = String(op.row.id), isPhoto = op.table === 'Ảnh';
+    if (isPhoto && !(id in t.at)) return; // ảnh chỉ thêm qua photo.add, ở đây chỉ sửa giờ chụp và vị trí
     if (!(id in t.at)) {
       if (!isDate(op.table === 'Ngày' ? id : op.row.date)) return;
       t.at[id] = t.rows.push({ id }) - 1;
     }
     delete t.gone[id];
-    t.cols.forEach((c) => { if (c[0] !== 'id' && c[0] in op.row) t.rows[t.at[id]][c[0]] = op.row[c[0]]; });
+    t.cols.forEach((c) => { if (c[0] !== 'id' && c[0] in op.row && (!isPhoto || PHOTO_INFO.includes(c[0]))) t.rows[t.at[id]][c[0]] = op.row[c[0]]; });
     t.dirty[id] = true;
   });
   Object.keys(open).forEach((n) => {
@@ -207,6 +210,17 @@ function sync_(ops) {
 }
 
 // ---------- Ảnh ----------
+const PHOTO_INFO = ['takenAt', 'place', 'gps'];
+/** Tọa độ "vĩ độ,kinh độ" thành tên địa điểm ngắn, qua dịch vụ Maps có sẵn của Google. Không tìm được thì trả về '' */
+function placeName_(gps) {
+  const m = /^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/.exec(String(gps || ''));
+  if (!m) return '';
+  try {
+    const list = Maps.newGeocoder().setLanguage('vi').reverseGeocode(Number(m[1]), Number(m[2])).results || [];
+    const hit = list.find((r) => !(r.types || []).includes('plus_code'));
+    return hit ? hit.formatted_address.split(',').map((x) => x.replace(/\s\d{5,6}$/, '').trim()).filter((x) => x && !/^(Việt Nam|Vietnam|\d+)$/i.test(x)).slice(0, 3).join(', ') : '';
+  } catch (e) { console.warn('Không tìm được địa điểm: ' + e); return ''; }
+}
 function trash_(fileId) { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (e) { console.warn('Không xóa được ảnh: ' + e); } }
 function subFolder_(parent, name) {
   const it = parent.getFoldersByName(name);
@@ -216,12 +230,14 @@ function photoAdd_(b) {
   const id = String(b.id || ''), date = String(b.date || ''), data = String(b.data || '');
   if (!/^[\w-]{8,64}$/.test(id) || !/^\d{4}-\d\d-\d\d$/.test(date)) return { ok: false, error: 'Ảnh thiếu thông tin' };
   if (!data || data.length > MAX_PHOTO_CHARS) return { ok: false, error: 'Ảnh quá lớn' };
+  const gps = /^-?[\d.]+,-?[\d.]+$/.test(b.gps || '') ? b.gps : '', takenAt = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(b.takenAt || '') ? b.takenAt : '';
+  const place = String(b.place || '').slice(0, 200) || placeName_(gps);
   return withLock_(() => {
     const t = load_(ss_(), 'Ảnh');
     if (id in t.at) return { ok: true, row: t.rows[t.at[id]] }; // gửi lại do rớt mạng: không tạo ảnh trùng
     const folder = subFolder_(DriveApp.getFolderById(PROPS.getProperty('FOLDER_ID')), date.slice(0, 7));
     const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(data), 'image/jpeg', date + '_' + id.slice(0, 8) + '.jpg'));
-    const row = { id, date, fileId: file.getId(), url: file.getUrl(), createdAt: String(b.createdAt || '') };
+    const row = { id, date, fileId: file.getId(), url: file.getUrl(), createdAt: String(b.createdAt || ''), takenAt, place, gps };
     writeRow_(t, t.rows.push(row) - 1);
     return { ok: true, row };
   });

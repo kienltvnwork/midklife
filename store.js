@@ -16,8 +16,7 @@ const toDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new D
 const addDays = (k, n) => { const d = toDate(k); d.setDate(d.getDate() + n); return dkey(d); };
 const NIGHT_HOURS = 3; // trước 3 giờ sáng vẫn tính là ngày hôm trước, để check-in tối muộn không rơi sang hôm sau
 const today = () => { const d = new Date(); d.setHours(d.getHours() - NIGHT_HOURS); return dkey(d); };
-const BACKFILL = 2;
-const canEdit = (k) => k <= today() && k >= addDays(today(), -BACKFILL);
+const canEdit = (k) => k <= today(); // mọi ngày cũ đều sửa được, chỉ ngày mai trở đi là chưa
 
 // ---------- Dữ liệu ----------
 const T_DAY = 'Ngày', T_ENTRY = 'Ghi chép', T_PHOTO = 'Ảnh', T_JOURNAL = 'Nhật ký';
@@ -39,6 +38,8 @@ function persist() {
   }
   LS.set('meta', META);
 }
+const localISO = (d) => `${dkey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const takenOf = (p) => p.takenAt || (p.createdAt ? localISO(new Date(p.createdAt)) : '');
 const day = (k) => DB[T_DAY].find((d) => d.id === k) || { id: k };
 const entries = (k) => DB[T_ENTRY].filter((e) => e.date === k).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 
@@ -75,18 +76,40 @@ async function photoStore(mode, fn) {
     tx.oncomplete = () => ok(rq.result); tx.onerror = tx.onabort = () => no(tx.error || new Error('Không lưu được ảnh'));
   });
 }
-const PENDING = new Map(); // ảnh chưa lên Drive: id -> { id, date, createdAt }
+const PENDING = new Map(); // ảnh chưa lên Drive: id -> thông tin ảnh, không gồm nội dung ảnh
 async function loadPending() {
   const all = await photoStore('readonly', (s) => s.getAll()).catch(() => []);
   const old = addDays(today(), -60);
   for (const p of all) {
-    if (p.pending) PENDING.set(p.id, { id: p.id, date: p.date, createdAt: p.createdAt });
+    if (p.pending) { const { blob, pending, ...info } = p; PENDING.set(p.id, info); }
     else if (p.date < old) photoStore('readwrite', (s) => s.delete(p.id)).catch(() => {});
   }
 }
 const photos = (k) => [...DB[T_PHOTO].filter((p) => p.date === k && !PENDING.has(p.id)), ...[...PENDING.values()].filter((p) => p.date === k)]
-  .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  .sort((a, b) => (takenOf(a) < takenOf(b) ? -1 : 1));
 
+/** Giờ chụp và tọa độ ghi sẵn trong ảnh (EXIF). Trả về { takenAt, gps }, thiếu thì để '' */
+async function readExif(file) {
+  const out = { takenAt: '', gps: '' };
+  try {
+    const u = new Uint8Array(await file.slice(0, 1 << 20).arrayBuffer());
+    let at = -1; // tìm "Exif\0\0" rồi tới phần đầu TIFF
+    for (let i = 0; i < u.length - 16; i++) if (u[i] === 69 && u[i + 1] === 120 && u[i + 2] === 105 && u[i + 3] === 102 && !u[i + 4] && !u[i + 5] && (u[i + 6] === 73 || u[i + 6] === 77) && u[i + 6] === u[i + 7]) { at = i + 6; break; }
+    if (at < 0) return out;
+    const v = new DataView(u.buffer, at), le = u[at] === 73, n16 = (o) => v.getUint16(o, le), n32 = (o) => v.getUint32(o, le);
+    const tags = (o) => { const m = {}; if (o) for (let i = 0, n = n16(o); i < n; i++) { const e = o + 2 + i * 12; m[n16(e)] = e; } return m; };
+    const text = (e) => { const n = n32(e + 4), o = n > 4 ? n32(e + 8) : e + 8; return Array.from({ length: n }, (_, i) => String.fromCharCode(v.getUint8(o + i))).join('').replace(/\0.*$/, ''); };
+    const deg = (e) => { const o = n32(e + 8), r = (i) => n32(o + i * 8) / (n32(o + i * 8 + 4) || 1); return r(0) + r(1) / 60 + r(2) / 3600; };
+    const root = tags(n32(4)), ex = root[0x8769] ? tags(n32(root[0x8769] + 8)) : {}, g = root[0x8825] ? tags(n32(root[0x8825] + 8)) : {};
+    const t = ex[0x9003] || ex[0x9004] || root[0x0132], m = t && /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/.exec(text(t));
+    if (m && +m[1] > 1970) out.takenAt = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
+    if (g[2] && g[4]) {
+      const la = deg(g[2]) * (g[1] && text(g[1]) === 'S' ? -1 : 1), lo = deg(g[4]) * (g[3] && text(g[3]) === 'W' ? -1 : 1);
+      if ((la || lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) out.gps = `${la.toFixed(6)},${lo.toFixed(6)}`;
+    }
+  } catch (e) { /* ảnh có EXIF hỏng: dùng những gì đọc được */ }
+  return out;
+}
 async function shrink(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -101,10 +124,19 @@ async function shrink(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 async function addPhoto(date, file) {
-  const blob = await shrink(file), p = { id: uid(), date, createdAt: new Date().toISOString() };
+  const info = await readExif(file), blob = await shrink(file), p = { id: uid(), date, createdAt: new Date().toISOString(), place: '', ...info };
+  if (!p.takenAt) p.takenAt = localISO(new Date(Math.min(file.lastModified || Date.now(), Date.now())));
   await photoStore('readwrite', (s) => s.put({ ...p, blob, pending: true }));
   PENDING.set(p.id, p); URLS.set(p.id, URL.createObjectURL(blob));
   scheduleFlush();
+}
+/** Sửa giờ chụp, vị trí, tọa độ */
+async function editPhoto(id, patch) {
+  const p = PENDING.get(id);
+  if (!p) return save(T_PHOTO, { id, ...patch });
+  Object.assign(p, patch);
+  const rec = await photoStore('readonly', (s) => s.get(id));
+  if (rec) await photoStore('readwrite', (s) => s.put({ ...rec, ...patch }));
 }
 async function removePhoto(id) {
   const waiting = PENDING.delete(id);
@@ -171,10 +203,12 @@ async function pushAll() {
     const p = await photoStore('readonly', (s) => s.get(id));
     if (!p) { PENDING.delete(id); continue; }
     uploading = id;
-    const r = await api('photo.add', { id, date: p.date, createdAt: p.createdAt, data: await toBase64(p.blob) }, 120000).finally(() => { uploading = ''; });
+    const r = await api('photo.add', { id, date: p.date, createdAt: p.createdAt, takenAt: p.takenAt, place: p.place, gps: p.gps, data: await toBase64(p.blob) }, 120000).finally(() => { uploading = ''; });
     if (!r.ok) throw new Error(r.error || 'Không gửi được ảnh');
     if (!PENDING.has(id)) continue; // đã xóa trong lúc đang gửi
+    const now = PENDING.get(id), late = Object.fromEntries(['takenAt', 'place', 'gps'].filter((f) => (now[f] || '') !== (p[f] || '')).map((f) => [f, now[f]]));
     localUpsert(T_PHOTO, r.row); PENDING.delete(id); persist();
+    if (Object.keys(late).length) save(T_PHOTO, { id, ...late }); // vừa sửa trong lúc ảnh đang gửi
     await photoStore('readwrite', (s) => s.put({ ...p, pending: false })).catch(() => {});
     hooks.sync();
   }

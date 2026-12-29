@@ -50,6 +50,7 @@ function makeBackend() {
     return { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ short: cut(1, 7), medium: cut(3, 14), full: cut(99, 99) }) }] };
   };
   const ctx = {
+    Maps: { newGeocoder: () => ({ setLanguage() { return this; }, reverseGeocode: (a, b) => { if (a === 0) throw new Error('hết lượt'); return { results: [{ types: ['plus_code'], formatted_address: '2VHV+XX' }, { types: ['street_address'], formatted_address: '1 Đinh Tiên Hoàng, Hoàn Kiếm, Hà Nội 100000, Việt Nam' }] }; } }) },
     UrlFetchApp: { fetch: (url, o) => { ai.last = { url, headers: o.headers, body: JSON.parse(o.payload) }; if (ai.live) return realClaude(url, o); const r = ai.reply || { code: 200, body: fakeClaude(ai.last.body) }; return { getResponseCode: () => r.code, getContentText: () => JSON.stringify(r.body) }; } },
     console, Date, Math, JSON,
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); }, setProperties: (o) => Object.assign(props, o) }) },

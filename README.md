@@ -20,10 +20,11 @@ Nhật ký phát triển bản thân: sáng, tối hoặc bất cứ lúc nào, 
 Giá 0,10 USD / 1 triệu token vào và 0,50 USD / 1 triệu token ra (xem ngày 29/12/2026). Tối đa 60 lần gọi mỗi ngày, sửa ở `AI_PER_DAY` trong `backend/Code.js`. Chỉ khi bấm nút AI thì bài viết mới được gửi tới Anthropic.
 
 ## Cách hoạt động
+- Ảnh: app đọc giờ chụp và tọa độ có sẵn trong ảnh, máy chủ đổi tọa độ thành tên địa điểm bằng dịch vụ Maps của Google. Cả hai đều sửa được; ảnh không có sẵn thì lấy giờ của file.
 - Tab Nhật ký có 4 dạng xem: danh sách theo ngày, bảng theo cột, gom theo nhóm và lịch tháng. App nhớ dạng xem chọn lần cuối.
 - Bản rút gọn và bản gốc nằm ở tab **Nhật ký** trong Sheet. Tab **Ghi chép** là dữ liệu kiểu cũ, app vẫn hiện nhưng không ghi thêm.
 - Mọi thứ lưu trên máy trước, có mạng thì tự gửi lên Sheet và Drive.
-- Điền bù và sửa được trong 2 ngày gần nhất. Trước 3 giờ sáng vẫn tính là ngày hôm trước.
+- Mọi ngày cũ đều viết thêm, sửa, xóa được; ngày xa thì mở từ dạng Lịch. Bài kiểu cũ (tab Ghi chép) khi sửa sẽ chuyển thành bài ở tab Nhật ký. Trước 3 giờ sáng vẫn tính là ngày hôm trước.
 - Rời app quá 5 phút thì phải nhập lại PIN. Sai 5 lần khóa 15 phút.
 - Quên PIN: trong Apps Script → Cài đặt dự án → Thuộc tính tập lệnh, xóa `PIN_HASH`, rồi chạy lại `setup` và đặt PIN mới. Dữ liệu không mất.
 - Không đổi tên tab hay thứ tự cột trong Sheet; cột mới luôn thêm ở cuối.
