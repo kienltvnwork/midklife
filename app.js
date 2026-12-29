@@ -221,6 +221,7 @@ function readItems() {
   $$('#sheet [data-tt]').forEach((t) => { sheet.tl[+t.dataset.tt].text = lines(t.value).join(' '); });
   $$('#sheet [data-ts]').forEach((t) => { sheet.tl[+t.dataset.ts].start = t.value.slice(0, 5); }); $$('#sheet [data-te]').forEach((t) => { sheet.tl[+t.dataset.te].end = t.value.slice(0, 5); });
   $$('#sheet [data-pt]').forEach((t) => { sheet.items[+t.dataset.pt].text = lines(t.value).join(' '); });
+  if ($('#picked')) GKEYS.forEach((g) => { sheet.opts[sheet.pick][g] = $$(`#picked [data-gl=${g}]`).flatMap((t) => lines(t.value)).join('\n'); });
   if ($('#pnote')) sheet.notes = lines($('#pnote').value);
 }
 /** Mỗi ngày tối đa 3 việc quan trọng */
@@ -458,8 +459,9 @@ function readJournal() {
   if ($('#raw')) sheet.raw = $('#raw').value.trim();
   $$('#sheet [data-g]').forEach((t) => { sheet.groups[t.dataset.g] = lines(t.value).join('\n'); });
 }
-async function askAI() {
-  const s = sheet; readJournal();
+/** parts: các phần cần làm lại ở màn xem lại (tl, plan, nk); không có thì làm từ đầu cả ba */
+async function askAI(parts) {
+  const s = sheet, want = (p) => !parts || parts.includes(p); if (parts) readItems(); else readJournal();
   if (!s.raw) return toast(condensed(s.groups) ? 'Ý tự gõ thì bấm Lưu là xong. AI chỉ xử lý phần kể ở ô bên dưới' : 'Nói hoặc viết vài câu trước nhé');
   document.activeElement?.blur?.();
   openSheet(s, 'Đang sắp xếp…', '<div class="wait" role="status"><i></i><i></i><i></i><p>AI đang đọc bài của bạn, thường mất vài giây.</p></div>');
@@ -471,13 +473,22 @@ async function askAI() {
       have: { tasks: known.filter((p) => !isDone(p)).map((p) => `${p.text} (${p.date})`), timeline: tl(s.k).map((t) => `${t.start} ${t.text}`.trim()) } }, 120000);
   } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
   if (sheet !== s) return; // đã đóng bảng trong lúc chờ; bài vẫn còn trong nháp
-  if (!r.ok) { paintJournal(s); return toast(r.error || 'AI chưa trả lời được'); }
+  if (!r.ok) { if (parts) paintReview(s); else paintJournal(s); return toast(r.error || 'AI chưa trả lời được'); }
   const hand = handOf(s); // ý tự gõ giữ nguyên trong cả 3 bản
-  s.opts = r.options.map((o) => Object.fromEntries(GKEYS.map((g) => [g, [...new Set([...hand[g], ...lines(o[g])])].join('\n')]))); s.pick = 1;
+  if (want('nk')) s.opts = r.options.map((o) => Object.fromEntries(GKEYS.map((g) => [g, [...new Set([...hand[g], ...lines(o[g])])].join('\n')]))); if (!parts) s.pick = 1;
   const dup = (t) => known.some((p) => p.text.toLowerCase() === t.text.toLowerCase() && p.date === t.date);
-  s.tl = r.timeline.filter((t) => !tl(t.date).some((x) => x.start === t.start && x.text.toLowerCase() === t.text.toLowerCase())); s.items = r.tasks.filter((t) => !dup(t)); s.notes = []; s.did = r.done.map((i) => ({ id: open[i].id, on: true })); paintReview(s);
+  if (want('tl')) s.tl = r.timeline.filter((t) => !tl(t.date).some((x) => x.start === t.start && x.text.toLowerCase() === t.text.toLowerCase()));
+  if (want('plan')) { s.items = r.tasks.filter((t) => !dup(t)); s.did = r.done.map((i) => ({ id: open[i].id, on: true })); }
+  s.notes = []; s.redo = null; paintReview(s); if (parts) toast(`Đã làm lại ${parts.map((p) => REDO[p].toLowerCase()).join(', ')}`);
 }
-const pickedHtml = (s) => groupsHtml(s.opts[s.pick]) || '<p class="empty">Không có ý nào cho phần này.</p>';
+/** Từng ý của bản đang chọn, sửa và xóa được. add: nhóm đang thêm một ý mới */
+const REDO = { tl: 'Timeline', plan: 'Kế hoạch', nk: 'Nhật ký' };
+const redoHtml = (s) => (s.redo ? `<h2>Làm lại phần nào?</h2><ul class="plan" id="redo">${Object.entries(REDO).map(([p, n]) => `<li><div><button class="tick wide" role="checkbox" aria-checked="${s.redo.includes(p)}" data-a="redopick" data-v="${p}"><i>${IC.check}</i><span class="ptext">${n}</span></button></div></li>`).join('')}</ul>
+    <p class="hint">Phần được tích sẽ viết lại từ đầu, chỗ đã sửa trong đó sẽ mất. Phần không tích giữ nguyên.</p><div class="acts"><button class="ghost" data-a="redo">Thôi</button><button class="primary ai" data-a="redogo" ${s.redo.length ? '' : 'disabled'}>${IC.spark}Làm lại</button></div>`
+  : `<button class="ghost again" data-a="redo">${IC.spark}Nhờ AI làm lại</button>`);
+const pickedHtml = (s, add) => GKEYS.map((g) => [g, [...lines(s.opts[s.pick][g]), ...(g === add ? [''] : [])]]).filter((x) => x[1].length).map(([g, l]) => `<div class="grp edit ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3>${l.map((x) => `<div class="ln"><textarea rows="1" data-gl="${g}" placeholder="Thêm ý" aria-label="${GROUPS[g][0]}">${esc(x)}</textarea><button class="ico" data-a="lndel" aria-label="Xóa ý này">${IC.close}</button></div>`).join('')}</div>`).join('')
+  + `<div class="adds">${GKEYS.map((g) => `<button class="${GROUPS[g][1]}" data-a="lnadd" data-v="${g}" aria-label="Thêm ý vào ${GROUPS[g][0]}">${IC.plus}${GROUPS[g][0]}</button>`).join('')}</div>`;
+function paintPicked(add) { const b = $('#picked'); b.innerHTML = pickedHtml(sheet, add); $$('textarea', b).forEach(grow); if (add) { const l = $$(`[data-gl=${add}]`, b); l[l.length - 1].focus(); } }
 /** Xem lại mọi thứ AI tách ra trước khi lưu */
 function paintReview(s, focus = -1) {
   const y = sheet === s && s.seen ? $('#sheet .body')?.scrollTop : 0; s.seen = true;
@@ -485,8 +496,8 @@ function paintReview(s, focus = -1) {
     ${s.tl.length ? `<h2>Timeline<small class="cnt">${s.tl.length}</small></h2>${tlRows(s)}` : ''}
     ${s.did.length ? `<h2>Đánh dấu đã xong</h2><ul class="plan">${s.did.map((d, i) => `<li class="${d.on ? 'on' : ''}"><div><button class="tick wide" role="checkbox" aria-checked="${d.on}" data-a="did" data-v="${i}"><i>${IC.check}</i><span class="ptext">${esc(planOf(d.id)?.text)}</span></button></div></li>`).join('')}</ul>` : ''}
     ${s.items.length ? `<h2>Dự định<small class="cnt">${s.items.length}</small></h2>${itemRows(s)}${ITEM_ADD}` : ''}
-    ${s.opts.some(condensed) ? `<h2>Nhật ký</h2><div class="seg" role="group" aria-label="Độ dài">${STYLES.map((n, i) => `<button data-a="pick" data-v="${i}" aria-pressed="${s.pick === i}">${n}</button>`).join('')}</div><div id="picked">${pickedHtml(s)}</div>` : ''}
-    <button class="ghost again" data-a="ai">${IC.spark}Nhờ AI làm lại</button>`,
+    <h2>Nhật ký</h2><div class="seg" role="group" aria-label="Độ dài">${STYLES.map((n, i) => `<button data-a="pick" data-v="${i}" aria-pressed="${s.pick === i}">${n}</button>`).join('')}</div><div id="picked">${pickedHtml(s)}</div>
+    <div id="redobox">${redoHtml(s)}</div>`,
   '<button class="ghost" data-a="backraw">Sửa lời kể</button><button class="primary" data-a="savepick">Lưu tất cả</button>');
   $('#sheet .body').scrollTop = y; if (focus >= 0) $(`[data-pt="${focus}"]`)?.focus();
 }
@@ -667,10 +678,14 @@ const ACT = {
   plandrop(b) { if (sheet?.edit) closeSheet(); setPlan(b.dataset.id, { state: 'Bỏ', doneAt: '' }, 'Đã bỏ việc này'); },
   openold(b) { const o = oldPost(b.dataset.k); if (o) openJournal(o); },
   openj(b) { const e = DB[T_JOURNAL].find((x) => x.id === b.dataset.id); if (e) openJournal(e); },
-  ai: askAI, pick(b) { sheet.pick = +b.dataset.v; $$('#sheet .seg button').forEach((x, i) => x.setAttribute('aria-pressed', i === sheet.pick)); $('#picked').innerHTML = pickedHtml(sheet); },
-  backraw() { sheet.opts = null; paintJournal(sheet); },
+  ai() { askAI(); },
+  redo() { sheet.redo = sheet.redo ? null : []; $('#redobox').innerHTML = redoHtml(sheet); if (sheet.redo) $('#redobox').scrollIntoView({ block: 'end' }); },
+  redopick(b) { const v = b.dataset.v, on = !sheet.redo.includes(v); sheet.redo = Object.keys(REDO).filter((p) => (p === v ? on : sheet.redo.includes(p))); b.setAttribute('aria-checked', on); $('[data-a=redogo]').disabled = !sheet.redo.length; },
+  redogo() { askAI([...sheet.redo]); }, pick(b) { readItems(); sheet.pick = +b.dataset.v; $$('#sheet .seg button').forEach((x, i) => x.setAttribute('aria-pressed', i === sheet.pick)); paintPicked(); },
+  lnadd(b) { readItems(); paintPicked(b.dataset.v); }, lndel(b) { b.closest('.ln').remove(); readItems(); paintPicked(); },
+  backraw() { sheet.opts = null; sheet.redo = null; paintJournal(sheet); },
   savepick() {
-    readItems(); const s = sheet, hand = handOf(s), own = GKEYS.filter((g) => hand[g].length).map((g) => `${GROUPS[g][0]}: ${hand[g].join('; ')}`);
+    readItems(); const s = sheet, hand = handOf(s), own = GKEYS.filter((g) => (hand[g] = hand[g].filter((x) => lines(s.opts[s.pick][g]).includes(x))).length).map((g) => `${GROUPS[g][0]}: ${hand[g].join('; ')}`);
     s.raw = splitRaw(s.raw)[0] + (own.length ? OWN + own.join('\n') : '');
     s.groups = { ...s.opts[s.pick] };
     if (s.raw.length > 45000) return toast('Bài quá dài, hãy tách làm hai');
