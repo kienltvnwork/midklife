@@ -13,10 +13,10 @@ const IC = {
   group: svg('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), cal: svg('<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'),
   spark: svg('<path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5v5M16 18h5"/>'), back: svg('<path d="M20 6H9l-6 6 6 6h11zM12 9.5l5 5M17 9.5l-5 5"/>'),
 };
-const GROUPS = { main: ['Việc chính', 'note'], plus: ['Điểm cộng', 'plus'], minus: ['Điểm trừ', 'minus'], lesson: ['Bài học', 'lesson'] };
+const GROUPS = { main: ['Việc chính', 'note'], plus: ['Điểm cộng', 'plus'], minus: ['Điểm trừ', 'minus'], lesson: ['Bài học', 'lesson'], side: ['Việc phụ', 'side'] };
 const GKEYS = Object.keys(GROUPS);
 const STYLES = ['Siêu gọn', 'Vừa đủ', 'Đầy đủ'];
-const OLD_KINDS = { 'Điểm cộng': 'plus', 'Điểm trừ': 'minus', 'Lãng phí': 'minus', 'Bài học': 'lesson', 'Ghi nhanh': 'main' }; // ghi chép kiểu đợt 1
+const OLD_KINDS = { 'Điểm cộng': 'plus', 'Điểm trừ': 'minus', 'Lãng phí': 'minus', 'Bài học': 'lesson', 'Ghi nhanh': 'side' }; // ghi chép kiểu đợt 1
 
 const st = { tab: 'today', date: today(), seenToday: today(), week: 0, month: 0, pick: '', view: LS.get('view', 'list'), q: '', limit: 14, locked: true };
 const fmt = (k, o) => new Intl.DateTimeFormat('vi-VN', o).format(toDate(k));
@@ -28,10 +28,10 @@ const journal = (k) => DB[T_JOURNAL].filter((e) => e.date === k).sort((a, b) => 
 const condensed = (o) => GKEYS.some((g) => lines(o[g]).length);
 /** Dữ liệu kiểu đợt 1 (3 việc, ghi chép theo loại) đọc thành cùng dạng gạch đầu dòng */
 function oldGroups(k) {
-  const d = day(k), o = { main: [], plus: [], minus: [], lesson: [] };
+  const d = day(k), o = Object.fromEntries(GKEYS.map((g) => [g, []]));
   [1, 2, 3].forEach((i) => { if (d['p' + i]) o.main.push((d[`p${i}done`] ? 'Xong: ' : 'Định ') + d['p' + i]); });
-  entries(k).forEach((e) => { const t = [e.wasteType, e.minutes ? dur(e.minutes) : '', lines(e.text).join(' ')].filter(Boolean).join(', '); if (t) o[OLD_KINDS[e.kind] || 'main'].push(t); });
-  if (d.note) o.main.push(...lines(d.note));
+  entries(k).forEach((e) => { const t = [e.wasteType, e.minutes ? dur(e.minutes) : '', lines(e.text).join(' ')].filter(Boolean).join(', '); if (t) o[OLD_KINDS[e.kind] || 'side'].push(t); });
+  if (d.note) o.side.push(...lines(d.note));
   return Object.fromEntries(GKEYS.map((g) => [g, o[g].join('\n')]));
 }
 const groupsHtml = (o) => GKEYS.filter((g) => lines(o[g]).length).map((g) => `<div class="grp ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3><ul>${lines(o[g]).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('');
@@ -132,17 +132,16 @@ function dayBlock(k) {
 }
 const VIEWS = { list: 'Danh sách', table: 'Bảng', group: 'Theo nhóm', cal: 'Lịch' };
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], wd = (k) => WD[toDate(k).getDay()];
-const COLS = ['plus', 'minus', 'lesson', 'main']; // thứ tự cột: điều cần nhìn trước nằm bên trái
 const rawsOf = (k) => journal(k).filter((e) => !condensed(e));
 const bullets = (t) => `<ul>${lines(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
 const scoreTag = (k) => (day(k).score ? `<b class="score">${esc(day(k).score)}</b>` : '');
 function tableOf(days) {
-  return `<div class="tblwrap" tabindex="0" role="region" aria-label="Bảng nhật ký, kéo ngang để xem thêm cột"><table class="tbl"><thead><tr><th scope="col">Ngày</th>${COLS.map((g) => `<th scope="col" class="${GROUPS[g][1]}">${GROUPS[g][0]}</th>`).join('')}</tr></thead>
+  return `<div class="tblwrap" tabindex="0" role="region" aria-label="Bảng nhật ký, kéo ngang để xem thêm cột"><table class="tbl"><thead><tr><th scope="col">Ngày</th>${GKEYS.map((g) => `<th scope="col" class="${GROUPS[g][1]}">${GROUPS[g][0]}</th>`).join('')}</tr></thead>
     <tbody>${days.map((k) => { const o = dayGroups(k); return `<tr><th scope="row"><button data-a="open" data-k="${k}" aria-label="Mở ngày ${dm(k)}">${wd(k)}<small>${dm(k)}</small>${scoreTag(k)}</button></th>
-      ${COLS.map((g) => `<td class="grp ${GROUPS[g][1]}">${bullets(o[g])}${g === 'main' ? rawsOf(k).map((e) => `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`).join('') : ''}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+      ${GKEYS.map((g) => `<td class="grp ${GROUPS[g][1]}">${bullets(o[g])}${g === 'main' ? rawsOf(k).map((e) => `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`).join('') : ''}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
 }
 function groupsOf(days) {
-  return COLS.map((g) => {
+  return GKEYS.map((g) => {
     const items = days.flatMap((k) => lines(dayGroups(k)[g]).map((x) => [k, x]));
     return items.length ? `<section class="gsec ${GROUPS[g][1]}"><h2>${GROUPS[g][0]}<small>${items.length}</small></h2>${items.map(([k, x], i) => `<button data-a="open" data-k="${k}"><b>${i && items[i - 1][0] === k ? '' : wd(k)}</b><span>${esc(x)}</span></button>`).join('')}</section>` : '';
   }).join('');
@@ -161,7 +160,7 @@ function monthView() {
     <div class="cal">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<i>${WD[i]}</i>`).join('')}${'<span></span>'.repeat((first.getDay() + 6) % 7)}${keys.map((k) => {
     const d = day(k), o = dayGroups(k), has = used.includes(k);
     return `<button data-a="calday" data-k="${k}" ${has ? '' : 'disabled'} aria-pressed="${k === sel}" class="${k === today() ? 'now' : ''}" style="--s:${(Number(d.score) || 0) * 6}%" aria-label="Ngày ${dm(k)}${d.score ? `, ${esc(d.score)} điểm` : ''}">
-      <small>${+k.slice(8)}</small><b>${esc(d.score || '')}</b><span>${COLS.filter((g) => o[g]).map((g) => `<em class="${GROUPS[g][1]}"></em>`).join('')}</span></button>`;
+      <small>${+k.slice(8)}</small><b>${esc(d.score || '')}</b><span>${GKEYS.filter((g) => o[g]).map((g) => `<em class="${GROUPS[g][1]}"></em>`).join('')}</span></button>`;
   }).join('')}</div>${sel ? dayBlock(sel) : '<p class="empty">Tháng này chưa có gì.</p>'}`;
 }
 const hasDay = (k) => journal(k).length || condensed(oldGroups(k)) || day(k).score || photos(k).length;

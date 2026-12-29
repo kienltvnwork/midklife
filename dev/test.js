@@ -29,12 +29,13 @@ assert.equal(get()['Ghi chép'].length, 1201, 'vượt 1000 dòng vẫn ghi đư
 // Nhật ký + AI
 delete be.sheets['Nhật ký']; assert.deepEqual(get()['Nhật ký'], [], 'thiếu tab thì tự tạo');
 assert.equal(be.sheets['Nhật ký'].raw.rows[0][7], 'Bản gốc');
-sync(up('Nhật ký', { id: 'j1', date: '2026-12-29', slot: 'Tối', plus: 'a\nb', raw: '=dài '.repeat(6000) }));
-let j = get()['Nhật ký'][0]; assert.equal(j.plus, 'a\nb'); assert.equal(j.raw.length, 30000, 'bản gốc dài không bị cắt');
+be.sheets['Nhật ký'].raw.rows[0].pop(); get(); assert.equal(be.sheets['Nhật ký'].raw.rows[0][10], 'Việc phụ', 'thiếu cột thì tự thêm ở cuối');
+sync(up('Nhật ký', { id: 'j1', side: 'ăn phở', date: '2026-12-29', slot: 'Tối', plus: 'a\nb', raw: '=dài '.repeat(6000) }));
+let j = get()['Nhật ký'][0]; assert.equal(j.plus, 'a\nb'); assert.equal(j.side, 'ăn phở'); assert.equal(j.raw.length, 30000, 'bản gốc dài không bị cắt');
 const clean = (text = 'Họp xong sớm. Lướt điện thoại 1 tiếng. Bài học là ngủ sớm.') => call({ action: 'ai.clean', token, text, slot: 'Tối' });
 assert.match(clean().error, /ANTHROPIC_API_KEY/); be.props.ANTHROPIC_API_KEY = 'k';
 assert.equal(call({ action: 'ai.clean', text: 'x' }).auth, false, 'AI cũng cần PIN');
-let a = clean(); assert.equal(a.options.length, 3); assert.equal(a.options[2].minus, 'Lướt điện thoại 1 tiếng'); assert.equal(a.options[2].main, '');
+let a = clean(); assert.equal(a.options.length, 3); assert.equal(a.options[2].minus, 'Lướt điện thoại 1 tiếng'); assert.equal(a.options[2].main, ''); assert.equal(a.options[2].side, '');
 assert.equal(be.ai.last.body.model, 'claude-haiku-5-5'); assert.equal(be.ai.last.body.output_config.format.schema.additionalProperties, false);
 assert.equal(clean(' ').ok, false); assert.equal(clean('x'.repeat(45001)).ok, false);
 for (const [code, body, re] of [[401, {}, /API key/], [400, { error: { message: 'Your credit balance is too low' } }, /hết tiền/], [529, {}, /bận/], [200, { stop_reason: 'refusal', content: [] }, /từ chối/], [200, { stop_reason: 'max_tokens', content: [] }, /chưa viết xong/]]) {

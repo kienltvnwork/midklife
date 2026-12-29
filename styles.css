@@ -48,7 +48,7 @@ h2{font-size:15px;font-weight:600;color:var(--mut);margin:26px 0 10px;display:fl
 .foot.main{background:var(--gold);color:var(--ink)}.foot.main span{color:#4b3708}
 
 blockquote{background:var(--card);border-radius:var(--r);padding:13px 16px;margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere}
-.plus{--k:var(--plus)}.minus{--k:var(--minus)}.lesson{--k:var(--lesson)}.note{--k:var(--note)}
+.plus{--k:var(--plus)}.minus{--k:var(--minus)}.lesson{--k:var(--lesson)}.note{--k:var(--note)}.side{--k:var(--mut)}
 .empty,.hint{color:var(--mut);font-size:14px}.hint{margin:10px 0}
 .ghost{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;border-radius:var(--r);border:1px solid var(--line);font-weight:500}
 .primary{flex:1;width:100%;min-height:52px;border-radius:var(--r);background:var(--gold);color:var(--ink);font-weight:600;text-align:center;padding:0 20px}
@@ -83,7 +83,7 @@ input[type=search],textarea,#pf input{width:100%;background:var(--card);border:1
 .views svg{width:20px;height:20px}.views [aria-pressed=true]{background:var(--card2);color:var(--tx);font-weight:600}
 #view.wide{max-width:1180px}
 .tblwrap{overflow-x:auto;margin:0 -18px;padding:0 18px 4px 0;overscroll-behavior-x:contain}
-.tbl{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;table-layout:fixed;font-size:14px}
+.tbl{border-collapse:separate;border-spacing:0;width:100%;min-width:900px;table-layout:fixed;font-size:14px}
 .tbl th,.tbl td{text-align:left;vertical-align:top;padding:10px 10px 10px 8px;border-bottom:1px solid var(--line)}
 .tbl thead th{font-size:13px;font-weight:600;color:var(--k,var(--mut));border-bottom:2px solid var(--k,var(--line))}
 .tbl th:first-child{position:sticky;left:0;z-index:1;width:74px;background:var(--bg);box-shadow:-6px 0 var(--bg);padding:10px 8px 10px 18px}

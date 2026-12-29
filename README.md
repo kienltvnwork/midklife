@@ -1,6 +1,6 @@
 # MidKLife
 
-Nhật ký phát triển bản thân: sáng, tối hoặc bất cứ lúc nào, cứ nói hoặc gõ thoải mái. AI gợi ý 3 bản gạch đầu dòng (việc chính, điểm cộng, điểm trừ, bài học), chọn một bản để lưu, cuối tuần lướt lại thật nhanh.
+Nhật ký phát triển bản thân: sáng, tối hoặc bất cứ lúc nào, cứ nói hoặc gõ thoải mái. AI gợi ý 3 bản gạch đầu dòng (việc chính, điểm cộng, điểm trừ, bài học, việc phụ), chọn một bản để lưu, cuối tuần lướt lại thật nhanh.
 
 - Web: https://kienltvnwork.github.io/midklife/
 - Google Sheet (dữ liệu, riêng tư): https://docs.google.com/spreadsheets/d/192CSR8Y4RGbEDJ7DG9nHYOmYxCZ2MuNofTs4qEB0e5I/edit

@@ -24,7 +24,7 @@ function makeBackend() {
     return o;
   };
   const sheet = (name) => { const s = { rows: [], max: 1000 }; return {
-    raw: s, getLastRow: () => s.rows.length, getMaxRows: () => s.max, insertRowsAfter: (_, n) => { s.max += n; },
+    raw: s, getLastRow: () => s.rows.length, getLastColumn: () => Math.max(0, ...s.rows.map((r) => r.length)), getMaxRows: () => s.max, insertRowsAfter: (_, n) => { s.max += n; },
     deleteRow: (r) => { s.rows.splice(r - 1, 1); s.max--; }, setFrozenRows() {}, getRange: (r, c, nr = 1, nc = 1) => range(s, r, c, nr, nc) }; };
   const ss = { getId: () => 'demo', getUrl: () => 'https://docs.google.com/', setSpreadsheetTimeZone() {},
     getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = sheet(n)), deleteSheet() {} };
@@ -44,8 +44,8 @@ function makeBackend() {
   const fakeClaude = (body) => {
     const raw = body.messages[0].content.replace(/^[^]*<nhat_ky>|<\/nhat_ky>[^]*$/g, '');
     if (raw.trim() === demo.RAW) return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(demo.SAMPLE) }] };
-    const g = { main: [], plus: [], minus: [], lesson: [] };
-    raw.split(/[.\n]+/).map((x) => x.trim()).filter(Boolean).forEach((x) => g[/bài học|lần sau|rút ra/i.test(x) ? 'lesson' : /lướt|trì hoãn|chưa|muộn/i.test(x) ? 'minus' : /vui|tốt|xong/i.test(x) ? 'plus' : 'main'].push(x));
+    const g = { main: [], side: [], plus: [], minus: [], lesson: [] };
+    raw.split(/[.\n]+/).map((x) => x.trim()).filter(Boolean).forEach((x) => g[/bài học|lần sau|rút ra/i.test(x) ? 'lesson' : /lướt|trì hoãn|chưa|muộn/i.test(x) ? 'minus' : /vui|tốt|xong/i.test(x) ? 'plus' : /họp|làm|quay|tập|học/i.test(x) ? 'main' : 'side'].push(x));
     const cut = (n, w) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.slice(0, n).map((x) => x.split(' ').slice(0, w).join(' '))]));
     return { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ short: cut(1, 7), medium: cut(3, 14), full: cut(99, 99) }) }] };
   };
