@@ -118,6 +118,10 @@ input[type=search],textarea,#pf input{width:100%;background:var(--card);border:1
 #adds svg,.adds svg{width:17px;height:17px;color:var(--k)}
 .jr{background:var(--card);border-radius:var(--r);padding:4px 16px 8px;margin-bottom:10px}.jr>.grp:first-child{margin-top:10px}.jr[data-a]{cursor:pointer}
 .jr>button{width:100%;min-height:44px;display:flex;align-items:center;gap:8px}.jr>button span{color:var(--mut);font-size:14px;flex:1}.jr>button svg{width:18px;height:18px;color:var(--mut)}
+.look{padding:16px 16px 2px}.look>.grp{cursor:pointer;margin-bottom:16px}.look>.grp>button{width:100%;min-height:28px;display:flex;align-items:center;gap:8px;text-align:left}.look>.grp>button b{font-size:14px;font-weight:600;color:var(--k)}.look>.grp>button span{flex:1;color:var(--mut);font-size:13px}.look>.grp>button svg{width:18px;height:18px;color:var(--mut)}
+.look .todo{--k:var(--mut)}.look+.adds{margin-top:0}
+.allj{width:100%;min-height:44px;margin-top:6px;display:flex;align-items:center;justify-content:center;gap:4px;color:var(--mut);font-size:14px}.allj svg{width:16px;height:16px}
+.srch{font-weight:400;font-size:14px}.srch b{color:var(--tx);font-size:16px}.srch+.grp{margin-bottom:0}
 .rawcut{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .raw{white-space:pre-wrap;overflow-wrap:anywhere}.mut{color:var(--mut);font-size:13px}
 .week{display:flex;align-items:center;margin:4px -10px 10px}.week p{flex:1;text-align:center}.week small{display:block;color:var(--mut);font-size:13px}

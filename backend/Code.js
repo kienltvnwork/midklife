@@ -441,7 +441,7 @@ const ALL_PROMPT = `Bạn biên tập nhật ký cá nhân tiếng Việt. Ngư�
 - date: ngày xảy ra, yyyy-mm-dd, tra trong thẻ <lich>; không nói thì dùng ngày của bài.
 - start, end: giờ dạng HH:MM, kiểu 24 giờ. Đổi cách nói miệng ra giờ: "bảy rưỡi sáng" là 07:30, "3 giờ kém 15 chiều" là 14:45. Có giờ bắt đầu và thời lượng thì tính ra end. Không nói giờ thì để "", không đoán.
 - text: làm gì, dưới 10 từ, không nhắc lại giờ.
-Xếp theo thứ tự thời gian. Việc không có giờ chỉ đưa vào khi rõ là nằm giữa các mốc có giờ. Cả bài không có giờ nào thì để mảng rỗng. Sau nửa đêm mà chưa ngủ thì vẫn tính ngày hôm đó.
+Xếp theo thứ tự thời gian. Việc không có giờ chỉ đưa vào khi rõ là nằm giữa các mốc có giờ. Cả bài không có giờ nào thì để mảng rỗng. Sau nửa đêm mà chưa ngủ thì vẫn tính ngày hôm đó. Lời kể có thể gồm nhiều đoạn kể lại cùng một ngày: mỗi việc chỉ ghi một mốc, giờ lệch nhau thì lấy đoạn kể sau.
 
 2. tasks: việc ĐỊNH làm, chưa làm. Mỗi việc gồm:
 - text: bắt đầu bằng động từ, dưới 10 từ, giữ tên người, con số, giờ hẹn. Không ghi ngày vào text.
