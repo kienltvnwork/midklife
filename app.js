@@ -11,6 +11,7 @@ const IC = {
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), pin: svg('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'), edit: svg('<path d="M5 19l1-4L16.5 4.5l3 3L9 18zM14 7l3 3"/>'), cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
   trash: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'), list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'), table: svg('<path d="M4 5h16v14H4zM4 10h16M10 5v14M15 5v14"/>'),
   group: svg('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'), cal: svg('<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'),
+  clock: svg('<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'), star: svg('<path d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7 9.6 9z"/>'),
   spark: svg('<path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5v5M16 18h5"/>'), back: svg('<path d="M20 6H9l-6 6 6 6h11zM12 9.5l5 5M17 9.5l-5 5"/>'),
 };
 const GROUPS = { main: ['Việc chính', 'note'], plus: ['Điểm cộng', 'plus'], minus: ['Điểm trừ', 'minus'], lesson: ['Bài học', 'lesson'], side: ['Việc phụ', 'side'] };
@@ -20,7 +21,7 @@ const OLD_KINDS = { 'Điểm cộng': 'plus', 'Điểm trừ': 'minus', 'Lãng p
 
 const st = { tab: 'today', date: today(), seenToday: today(), week: 0, month: 0, pick: '', view: LS.get('view', 'list'), q: '', limit: 14, locked: true };
 const fmt = (k, o) => new Intl.DateTimeFormat('vi-VN', o).format(toDate(k));
-const dayName = (k) => (k === today() ? 'Hôm nay' : k === addDays(today(), -1) ? 'Hôm qua' : fmt(k, { weekday: 'long' }));
+const dayName = (k) => (k === today() ? 'Hôm nay' : k === addDays(today(), -1) ? 'Hôm qua' : k === addDays(today(), 1) ? 'Ngày mai' : fmt(k, { weekday: 'long' }));
 const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const dur = (m) => (m < 60 ? `${m} phút` : `${Math.floor(m / 60)} giờ${m % 60 ? ' ' + (m % 60) : ''}`);
 const lines = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -95,6 +96,195 @@ function loadImages(root) {
 const when = (p) => { const t = takenOf(p); return t.slice(11, 16) + (t && t.slice(0, 10) !== p.date ? `, ${dm(t.slice(0, 10))}` : ''); };
 const strip = (list) => (list.length ? `<div class="strip">${list.map((p) => `<button data-a="photo" data-id="${esc(p.id)}" aria-label="Xem ảnh lúc ${esc(when(p))}"><img data-photo="${esc(p.id)}" alt=""><span>${esc(when(p))}</span></button>`).join('')}</div>` : '');
 
+/* ---------- Habit và ăn uống, lấy từ MidKHabit và MidKStrong, chỉ để xem ---------- */
+let EXT = LS.get('ext', null), extAt = 0;
+async function loadExt() {
+  if (Date.now() - extAt < 20000) return; extAt = Date.now();
+  const r = await api('ext.get').catch(() => null); if (!r?.ok) return;
+  const next = { goal: r.goal, days: r.days }, same = JSON.stringify(next) === JSON.stringify(EXT);
+  EXT = next; LS.set('ext', EXT); if (!same) hooks.data();
+}
+const num = (n) => Math.round(n).toLocaleString('vi-VN');
+/** Tóm tắt một ngày; null nếu không có số liệu */
+function extOf(k) {
+  const x = EXT?.days?.[k]; if (!x) return null;
+  const hs = x.habits || [], left = hs.filter((h) => !h.done), g = EXT.goal || {}, o = { hs, left, food: null };
+  if (x.kcal && g.kcal && g.protein) {
+    const p = g.protein - (x.protein || 0), c = g.kcal - x.kcal, lowP = p > g.protein * 0.1, lack = c > g.kcal * 0.1, over = -c > g.kcal * 0.1;
+    const miss = [lowP ? `${num(p)} g đạm` : '', lack ? `${num(c)} kcal` : ''].filter(Boolean).join(', ');
+    o.food = { kcal: x.kcal, protein: x.protein || 0, ok: !miss && !over, over, text: miss ? `${k === today() ? 'Còn' : 'Thiếu'} ${miss}${over ? `, thừa ${num(-c)} kcal` : ''}` : over ? `Thừa ${num(-c)} kcal` : 'Ăn đủ' };
+  }
+  return hs.length || o.food ? o : null;
+}
+const meter = (label, v, max, unit) => `<div class="meter"><span>${label}</span><i style="--w:${Math.min(100, v / max * 100).toFixed(0)}%"></i><b>${num(v)}<small> / ${num(max)} ${unit}</small></b></div>`;
+function extCard(k) {
+  const x = extOf(k); if (!x) return '';
+  const names = x.left.map((h) => h.name).join(', '), g = EXT.goal;
+  return `<section><h2>Habit và ăn uống</h2><button class="ext" data-a="ext" data-k="${k}">
+    ${x.hs.length ? `<div class="xrow"><b>Habit</b><em class="${x.left.length ? '' : 'good'}">${x.hs.length - x.left.length}/${x.hs.length}</em></div>
+      <div class="ticks">${x.hs.map((h) => `<i class="${h.done ? 'on' : ''}"></i>`).join('')}</div><p>${x.left.length ? `${k === today() ? 'Còn' : 'Bỏ lỡ'}: ${esc(names)}` : 'Xong hết rồi'}</p>` : ''}
+    ${x.food ? `<div class="xrow"><b>Ăn uống</b><em class="${x.food.ok ? 'good' : x.food.over ? 'bad' : ''}">${x.food.text}</em></div>${meter('Calo', x.food.kcal, g.kcal, 'kcal')}${meter('Đạm', x.food.protein, g.protein, 'g')}` : ''}
+    </button></section>`;
+}
+/** Một dòng ngắn cho danh sách ngày */
+function extLine(k) {
+  const x = extOf(k); if (!x) return '';
+  return `<p class="xline">${[x.hs.length ? `Habit ${x.hs.length - x.left.length}/${x.hs.length}` : '', x.food?.text].filter(Boolean).map((t) => `<span>${t}</span>`).join('')}</p>`;
+}
+/** Nhắc ngay trong lúc check-in tối */
+function extNote(s) {
+  const x = s.slot === 'Tối' && extOf(s.k); if (!x) return '';
+  const a = x.hs.length ? (x.left.length ? `còn ${x.left.length} habit chưa xong (${x.left.map((h) => h.name).join(', ')})` : `xong cả ${x.hs.length} habit`) : '';
+  const b = x.food ? x.food.text.replace(/^./, (c) => c.toLowerCase()).replace(/^còn/, 'ăn còn thiếu') : '', t = [a, b].filter(Boolean).join('; ');
+  return `<p class="xnote">${esc(t.replace(/^./, (c) => c.toUpperCase()))}.</p>`;
+}
+function openExt(k) {
+  const x = extOf(k); if (!x) return; const g = EXT.goal, ios = /iPhone|iPad/.test(navigator.userAgent);
+  const link = (label, u) => (ios ? '' : `<a class="row" href="${u}" target="_blank" rel="noopener"><span>${label}</span>${IC.right}</a>`); // iPhone không cho web này mở web khác đã cài ở màn hình chính
+  openSheet({ type: 'ext' }, `Habit và ăn uống${suffix(k)}`, `${x.hs.length ? `<h2>Habit ${x.hs.length - x.left.length}/${x.hs.length}</h2><ul class="hlist">${x.hs.map((h) => `<li class="${h.done ? 'on' : ''}"><i>${h.done ? IC.check : ''}</i><span aria-hidden="true">${esc(h.e)}</span>${esc(h.name)}<small>${h.n ? esc(h.n) : h.done ? 'Xong' : 'Chưa'}</small></li>`).join('')}</ul>` : ''}
+    ${x.food ? `<h2>Ăn uống</h2><div class="ext"><div class="xrow"><b>${x.food.text}</b></div>${meter('Calo', x.food.kcal, g.kcal, 'kcal')}${meter('Đạm', x.food.protein, g.protein, 'g')}</div>` : ''}
+    <p class="hint">Số liệu lấy từ MidKHabit và MidKStrong. Muốn tích habit hay ghi món thì vào hai app đó.</p>${link('Mở MidKHabit', 'https://kienltvnwork.github.io/habit-planner/')}${link('Mở MidKStrong', 'https://kienltvnwork.github.io/midkstrong/')}`);
+}
+
+/* ---------- Kế hoạch: việc dự định, tích xong thì tự vào Việc chính của ngày đó ---------- */
+const isDone = (p) => p.state === 'Xong';
+const planOf = (id) => DB[T_PLAN].find((p) => p.id === id);
+const plans = (k) => DB[T_PLAN].filter((p) => p.date === k && p.state !== 'Bỏ').sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0) || (a.createdAt < b.createdAt ? -1 : 1));
+const leftover = () => DB[T_PLAN].filter((p) => !p.state && p.date < today() && p.date >= addDays(today(), -14)).sort((a, b) => (a.date < b.date ? -1 : 1));
+const dshort = (k) => (k === today() ? 'Hôm nay' : k === addDays(today(), 1) ? 'Ngày mai' : k === addDays(today(), -1) ? 'Hôm qua' : `${wd(k)} ${dm(k)}`);
+const dateChip = (k, attr, label = dshort(k), min = today()) => `<label class="dchip">${IC.cal}<span>${label}</span><input type="date" value="${k}" min="${min}" ${attr} aria-label="Chọn ngày"></label>`;
+/** move: hiện thêm nút dời cho việc chưa xong; from: ngày đang xem, để ghi rõ việc của ngày khác */
+function planRow(p, move, from) {
+  const done = isDone(p), id = esc(p.id), next = from < today() ? today() : addDays(today(), 1);
+  return `<li class="${done ? 'on' : ''}"><div><button class="tick" role="checkbox" aria-checked="${done}" data-a="tick" data-id="${id}" aria-label="${esc(p.text)}"><i>${IC.check}</i></button>
+    <button class="ptext" data-a="planedit" data-id="${id}">${esc(p.text)}${p.date !== from ? `<small>${dshort(p.date)}</small>` : ''}</button>${p.top ? `<span class="star" title="Quan trọng">${IC.star}</span>` : ''}</div>
+    ${move && !done ? `<p><button data-a="planmove" data-id="${id}" data-k="${next}">${next === today() ? 'Sang hôm nay' : 'Dời sang mai'}</button>${dateChip(next, `data-mv="${id}"`, 'Ngày khác')}<button data-a="plandrop" data-id="${id}">Bỏ</button></p>` : ''}</li>`;
+}
+const planCount = (k) => { const l = plans(k); return l.length ? `${l.filter(isDone).length}/${l.length}` : ''; };
+function planSection(k) {
+  const l = plans(k), old = k === today() ? leftover() : []; if (!l.length && k < today()) return '';
+  return `<section><h2>Dự định${l.length ? `<small class="cnt">${planCount(k)}</small>` : ''}</h2>${l.length ? `<ul class="plan">${l.map((p) => planRow(p, k < today(), k)).join('')}</ul>` : k > today() ? '<p class="empty">Chưa có việc nào cho ngày này.</p>' : ''}
+    ${k >= today() ? `<button class="ghost" data-a="plan" data-k="${k}">${IC.plus}${l.length ? 'Thêm việc' : 'Lên kế hoạch'}</button>` : ''}
+    ${old.length ? `<h2>Còn lại từ hôm trước</h2><ul class="plan">${old.map((p) => planRow(p, true, '')).join('')}</ul>` : ''}</section>`;
+}
+/** Trong check-in tối: tích nốt việc đã làm, dời hoặc bỏ việc chưa xong */
+function paintEve() {
+  const box = $('#evplan'); if (!box) return; const l = plans(sheet.k);
+  box.innerHTML = l.length ? `<h2>Dự định<small class="cnt">${planCount(sheet.k)}</small></h2><ul class="plan">${l.map((p) => planRow(p, true, sheet.k)).join('')}</ul>` : '';
+}
+/** Vẽ lại sau khi tích, dời, bỏ; không đụng tới chữ đang gõ trong bảng */
+const replan = () => { if (st.locked) return; if (sheet) paintEve(); else render(); };
+function setPlan(id, patch, msg) {
+  const p = planOf(id); if (!p) return;
+  const was = Object.fromEntries(Object.keys(patch).map((f) => [f, p[f] ?? '']));
+  save(T_PLAN, { id, ...patch }); replan();
+  if (msg) toast(msg, () => { save(T_PLAN, { id, ...was }); replan(); });
+}
+function movePlan(id, k) {
+  const p = planOf(id); if (!p || !/^\d{4}-\d\d-\d\d$/.test(k) || k === p.date) return;
+  if (k < today()) return toast('Chọn hôm nay hoặc ngày sau nhé');
+  setPlan(id, { date: k, moves: (Number(p.moves) || 0) + (k > p.date ? 1 : 0) }, `Đã dời sang ${dshort(k).toLowerCase()}`);
+}
+/** Bước 1: nói hoặc gõ việc muốn làm */
+function openPlan(k) { const s = { type: 'plan', k, draft: `kh:${k}`, items: [], notes: [] }; s.raw = drafts[s.draft] || ''; paintAsk(s); $('#raw').focus(); }
+function paintAsk(s) {
+  openSheet(s, `Lên kế hoạch${suffix(s.k)}`, `
+    <textarea id="raw" rows="8" data-draft="${esc(s.draft)}" placeholder="${s.k === today() ? 'Hôm nay bạn muốn làm gì?' : 'Ngày này bạn muốn làm gì?'}" aria-label="Việc muốn làm">${esc(s.raw)}</textarea>
+    <p class="hint">Bấm micro rồi cứ nói thoải mái, AI rút thành từng việc. Nói "mai", "thứ sáu" thì việc tự vào đúng ngày.</p>`,
+  `<button class="ghost" data-a="planhand">Tự gõ từng việc</button><button class="primary ai" data-a="planai">${IC.spark}Nhờ AI rút việc</button>`);
+}
+async function askPlan() {
+  const s = sheet; s.raw = $('#raw').value.trim();
+  if (!s.raw) return toast('Nói hoặc viết vài việc trước nhé');
+  document.activeElement?.blur?.();
+  openSheet(s, 'Đang rút việc…', '<div class="wait" role="status"><i></i><i></i><i></i><p>AI đang đọc, thường mất vài giây.</p></div>');
+  let r;
+  try { r = await api('ai.plan', { text: s.raw, today: today(), day: s.k }, 120000); } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
+  if (sheet !== s) return; // đã đóng; lời kể vẫn còn trong nháp
+  if (!r.ok) { paintAsk(s); return toast(r.error || 'AI chưa trả lời được'); }
+  s.items = r.tasks.map((t) => ({ ...t })); s.notes = r.notes || []; paintItems(s);
+}
+const itemRows = (s) => `<ul class="plan edit">${s.items.map((t, i) => `<li><div><textarea rows="1" data-pt="${i}" placeholder="Việc cần làm" aria-label="Việc ${i + 1}">${esc(t.text)}</textarea>${s.edit ? '' : `<button class="ico" data-a="itemdel" data-v="${i}" aria-label="Xóa việc này">${IC.close}</button>`}</div>
+      <p>${dateChip(t.date, `data-pd="${i}"`, dshort(t.date), t.date < today() ? t.date : today())}<button class="${t.top ? 'on' : ''}" aria-pressed="${!!t.top}" data-a="itemtop" data-v="${i}">${IC.star}Quan trọng</button></p></li>`).join('')}</ul>`;
+const ITEM_ADD = `<button class="ghost" data-a="itemadd">${IC.plus}Thêm việc</button>`;
+/** Bước 2: xem lại, sửa chữ, đổi ngày, đánh dấu quan trọng. Cũng dùng để sửa một việc đã lưu */
+function paintItems(s, focus = -1) {
+  const y = sheet === s ? $('#sheet .body')?.scrollTop : 0;
+  openSheet(s, s.edit ? 'Sửa việc' : 'Xem lại rồi lưu', `${itemRows(s)}
+    ${s.edit ? '' : ITEM_ADD}
+    ${s.notes.length ? `<h2>Không phải việc cần làm</h2><div class="grp edit side"><textarea rows="1" id="pnote" aria-label="Lưu vào nhật ký sáng">${esc(s.notes.join('\n'))}</textarea></div><p class="hint">Phần này được lưu vào nhật ký${s.k === today() ? ' sáng nay' : ' hôm nay'}. Không cần thì xóa đi.</p>` : ''}`,
+  s.edit ? `<button class="ico danger" data-a="plandrop" data-id="${esc(s.edit)}" aria-label="Bỏ việc này">${IC.trash}</button><button class="primary" data-a="plansave">Lưu</button>`
+    : '<button class="ghost" data-a="planback">Quay lại</button><button class="primary" data-a="plansave">Lưu kế hoạch</button>');
+  $('#sheet .body').scrollTop = y; if (focus >= 0) $(`[data-pt="${focus}"]`)?.focus();
+}
+function readItems() {
+  $$('#sheet [data-tt]').forEach((t) => { sheet.tl[+t.dataset.tt].text = lines(t.value).join(' '); });
+  $$('#sheet [data-ts]').forEach((t) => { sheet.tl[+t.dataset.ts].start = t.value.slice(0, 5); }); $$('#sheet [data-te]').forEach((t) => { sheet.tl[+t.dataset.te].end = t.value.slice(0, 5); });
+  $$('#sheet [data-pt]').forEach((t) => { sheet.items[+t.dataset.pt].text = lines(t.value).join(' '); });
+  if ($('#pnote')) sheet.notes = lines($('#pnote').value);
+}
+/** Mỗi ngày tối đa 3 việc quan trọng */
+const topFull = (k, items, skip) => plans(k).filter((p) => p.top && !items.some((t) => t.id === p.id)).length + items.filter((t) => t !== skip && t.top && t.date === k).length >= 3;
+/** Lưu các việc; trả về số việc bị bỏ dấu quan trọng vì ngày đó đã đủ 3 */
+function commitItems(list) {
+  let over = 0;
+  list.forEach((t, i) => { if (t.top && topFull(t.date, list.slice(0, i))) { t.top = false; over++; } });
+  list.forEach((t, i) => {
+    const old = t.id && planOf(t.id), row = { id: t.id || uid(), text: t.text, date: t.date, top: t.top ? 'x' : '' };
+    if (old) { if (t.date > old.date) row.moves = (Number(old.moves) || 0) + 1; } else Object.assign(row, { state: '', createdAt: new Date(Date.now() + i).toISOString() });
+    save(T_PLAN, row);
+  });
+  return over;
+}
+function savePlan() {
+  readItems(); const s = sheet, now = new Date().toISOString(), list = s.items.filter((t) => t.text);
+  if (!list.length && !s.notes.length) return toast(s.edit ? 'Việc chưa có chữ' : 'Chưa có việc nào');
+  const over = commitItems(list);
+  if (s.notes.length) { // tâm trạng, suy nghĩ lẫn trong lời kể: giữ lại ở nhật ký sáng hôm nay
+    const e = journal(today()).find((x) => x.slot === 'Sáng');
+    save(T_JOURNAL, e ? { id: e.id, side: [...lines(e.side), ...s.notes].join('\n'), raw: [e.raw, s.raw].filter(Boolean).join('\n\n') }
+      : { id: uid(), date: today(), slot: 'Sáng', main: '', plus: '', minus: '', lesson: '', side: s.notes.join('\n'), raw: s.raw, createdAt: now });
+  }
+  if (s.notes.length && !day(today()).amAt) save(T_DAY, { id: today(), amAt: now });
+  if (!s.edit) clearDraft(s.draft);
+  const away = list.filter((t) => t.date !== s.k).length;
+  closeSheet(); toast(over ? 'Đã lưu. Mỗi ngày chỉ giữ 3 việc quan trọng' : s.edit ? 'Đã lưu' : !list.length ? 'Đã lưu vào nhật ký' : `Đã lưu ${list.length} việc${away ? `, ${away} việc ở ngày khác` : ''}`);
+}
+
+/* ---------- Timeline: mấy giờ làm gì ---------- */
+const tl = (k) => DB[T_TL].filter((t) => t.date === k).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+/** Xếp theo giờ; mốc không có giờ đi theo mốc đứng trước nó; trước 3 giờ sáng là cuối ngày */
+const tlKeys = (list) => { let last = ''; return list.map((t) => { if (t.start) last = (t.start < pad(NIGHT_HOURS) ? 'z' : '') + t.start; return [last, t]; }); };
+const mergeTl = (a, b) => [...tlKeys(a), ...tlKeys(b)].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)).map((x) => x[1]);
+function commitTl(items) {
+  const now = new Date().toISOString(); let n = 0;
+  for (const k of new Set(items.map((t) => t.date))) {
+    const stay = tl(k).filter((x) => !items.some((t) => t.id === x.id)), same = (a, b) => a.start === b.start && a.text.toLowerCase() === b.text.toLowerCase();
+    mergeTl(stay, items.filter((t) => t.date === k && (t.id || !stay.some((x) => same(x, t))))).forEach((t, seq) => {
+      const old = t.id && DB[T_TL].find((x) => x.id === t.id), row = { date: k, start: t.start, end: t.start ? t.end : '', text: t.text, seq };
+      if (old && Object.keys(row).every((f) => String(old[f] ?? '') === String(row[f] ?? ''))) return;
+      if (!old) n++;
+      save(T_TL, old ? { id: old.id, ...row } : { id: uid(), ...row, createdAt: now });
+    });
+  }
+  return n;
+}
+const tlHtml = (list) => `<ol class="tl">${list.map((t) => `<li${t.start ? '' : ' class="no"'}><b>${esc(t.start)}${t.end ? `<small>${esc(t.end)}</small>` : ''}</b><span>${esc(t.text)}</span></li>`).join('')}</ol>`;
+function tlSection(k) {
+  const l = tl(k); if (!l.length && k > today()) return '';
+  return `<section><h2>Timeline${l.length ? `<button class="mini" data-a="tledit" data-k="${k}">Sửa</button>` : ''}</h2>${l.length ? tlHtml(l) : `<button class="ghost" data-a="telltl">${IC.clock}Kể theo giờ</button>`}</section>`;
+}
+/** Các dòng sửa được. full: hiện đủ giờ kết thúc và ngày */
+const tlRows = (s, full) => `<ul class="plan tle">${s.tl.map((t, i) => `<li><div><input type="time" value="${esc(t.start)}" data-ts="${i}" aria-label="Từ giờ"><textarea rows="1" data-tt="${i}" placeholder="Làm gì" aria-label="Làm gì">${esc(t.text)}</textarea><button class="ico" data-a="tldel" data-v="${i}" aria-label="Xóa mốc này">${IC.close}</button></div>
+  ${full || t.end || t.date !== s.k ? `<p>${full || t.end ? `<label class="tend">đến<input type="time" value="${esc(t.end)}" data-te="${i}" aria-label="Đến giờ"></label>` : ''}${full || t.date !== s.k ? dateChip(t.date, `data-td="${i}"`, dshort(t.date), '') : ''}</p>` : ''}</li>`).join('')}</ul>
+  <button class="ghost" data-a="tladd">${IC.plus}Thêm mốc</button>`;
+function openTl(k) { paintTl({ type: 'tl', k, items: [], notes: [], tl: tl(k).map((t) => ({ ...t })), ids: tl(k).map((t) => t.id) }); }
+function paintTl(s) {
+  const y = sheet === s ? $('#sheet .body')?.scrollTop : 0, raws = journal(s.k).map((e) => e.raw).filter(Boolean);
+  openSheet(s, `Timeline${suffix(s.k)}`, `${tlRows(s, true)}${raws.length ? `<h2>Lời kể gốc</h2><p class="raw mut">${esc(raws.join('\n\n'))}</p>` : ''}`, '<button class="primary" data-a="tlsave">Lưu</button>');
+  $('#sheet .body').scrollTop = y;
+}
+
 /* ---------- Hôm nay ---------- */
 function sky(k, d) {
   // Mặt trời đi từ chân "Sáng" (5h) tới chân "Tối" (22h)
@@ -113,27 +303,30 @@ function sky(k, d) {
     <div class="feet">${foot('Sáng', am, !eve && !am)}${foot('Tối', pm, eve && !pm)}</div></section>`;
 }
 function card(e) {
-  const body = condensed(e) ? groupsHtml(e) : `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`;
+  const body = condensed(e) ? groupsHtml(e) : e.parts ? `<p class="mut">Đã tách ra ${esc(e.parts)}</p>` : `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`;
   const act = e.old ? `data-a="openold" data-k="${e.date}"` : `data-a="openj" data-id="${esc(e.id)}"`;
   return `<article class="jr" ${act}><button ${act}><b>${esc(e.slot || 'Ghi thêm')}</b><span>${wrote(e.createdAt, e.date)}</span>${IC.right}</button>${body}</article>`;
 }
 /** Mọi thứ của một ngày, gộp theo nhóm */
 function dayGroups(k) {
-  const all = [oldGroups(k), ...journal(k)];
-  return Object.fromEntries(GKEYS.map((g) => [g, all.flatMap((o) => lines(o[g])).join('\n')]));
+  const all = [{ main: plans(k).filter(isDone).map((p) => p.text).join('\n') }, oldGroups(k), ...journal(k)];
+  return Object.fromEntries(GKEYS.map((g) => [g, [...new Set(all.flatMap((o) => lines(o[g])))].join('\n')]));
 }
 function viewToday() {
   const k = st.date, d = day(k), list = journal(k), pics = photos(k), old = oldPost(k), edit = canEdit(k);
   const lessons = lines(dayGroups(addDays(k, -1)).lesson);
   return `<div class="datebar"><button class="ico" data-a="shift" data-v="-1" aria-label="Ngày trước">${IC.left}</button>
       <h1>${esc(dayName(k))}<small>${esc(fmt(k, { day: 'numeric', month: 'long', year: 'numeric' }))}</small></h1>
-      <button class="ico" data-a="shift" data-v="1" aria-label="Ngày sau" ${k >= today() ? 'disabled' : ''}>${IC.right}</button></div>
-    ${sky(k, d)}
+      <button class="ico" data-a="shift" data-v="1" aria-label="Ngày sau">${IC.right}</button></div>
+    ${k > today() ? planSection(k) + tlSection(k) + '<button class="ghost back" data-a="tab" data-v="today">Về hôm nay</button>' : `${sky(k, d)}
+    ${planSection(k)}
+    ${tlSection(k)}
+    ${extCard(k)}
     ${lessons.length ? `<section><h2>Bài học hôm trước</h2><blockquote>${lessons.map(esc).join('<br>')}</blockquote></section>` : ''}
     <section><h2>Nhật ký</h2>${[...(old ? [old] : []), ...list].map(card).join('')}
       ${list.length || old ? '' : `<p class="empty">Chưa có gì. Chạm Sáng, Tối hoặc nút + rồi cứ nói thoải mái.</p>`}</section>
     ${pics.length || edit ? `<section><h2>Ảnh</h2>${strip(pics)}${edit ? `<button class="ghost" data-a="addphoto" data-k="${k}">${IC.cam}Thêm ảnh</button>` : ''}</section>` : ''}
-    ${installHint()}`;
+    ${installHint()}`}`;
 }
 function installHint() {
   if (matchMedia('(display-mode: standalone)').matches || navigator.standalone || LS.get('noinstall', false)) return '';
@@ -147,18 +340,24 @@ const weekStart = (n) => { const t = today(); return addDays(t, -((toDate(t).get
 const dm = (k) => `${+k.slice(8)}/${+k.slice(5, 7)}`;
 function dayBlock(k) {
   const g = dayGroups(k), raws = rawsOf(k);
-  return `<section class="lday"><button class="lhead" data-a="open" data-k="${k}"><h2>${esc(dayName(k))}<small>${dm(k)}</small></h2>${scoreTag(k)}</button>
+  if (k > today()) return `<section class="lday"><button class="lhead" data-a="open" data-k="${k}"><h2>${esc(dayName(k))}<small>${dm(k)}</small></h2></button></section>${planSection(k)}`;
+  return `<section class="lday"><button class="lhead" data-a="open" data-k="${k}"><h2>${esc(dayName(k))}<small>${dm(k)}</small></h2>${scoreTag(k)}</button>${planCount(k) ? `<p class="xline"><span>Dự định ${planCount(k)}</span></p>` : ''}${extLine(k)}
     ${groupsHtml(g)}${raws.map((e) => `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`).join('')}${strip(photos(k))}</section>`;
 }
-const VIEWS = { list: 'Danh sách', table: 'Bảng', group: 'Theo nhóm', cal: 'Lịch' };
+const VIEWS = { list: 'Danh sách', table: 'Bảng', group: 'Nhóm', cal: 'Lịch', tl: 'Timeline' };
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], wd = (k) => WD[toDate(k).getDay()];
-const rawsOf = (k) => journal(k).filter((e) => !condensed(e));
+const rawsOf = (k) => journal(k).filter((e) => !condensed(e) && !e.parts);
 const bullets = (t) => `<ul>${lines(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
 const scoreTag = (k) => (day(k).score ? `<b class="score">${esc(day(k).score)}</b>` : '');
+function extCells(k) {
+  const x = extOf(k); if (!x) return '<td></td><td></td>';
+  return `<td>${x.hs.length ? `<b>${x.hs.length - x.left.length}/${x.hs.length}</b>${x.left.length ? `<small>Bỏ lỡ: ${esc(x.left.map((h) => h.name).join(', '))}</small>` : ''}` : ''}</td>
+    <td>${x.food ? `<b>${x.food.text}</b><small>${num(x.food.kcal)} kcal, đạm ${num(x.food.protein)} g</small>` : ''}</td>`;
+}
 function tableOf(days) {
-  return `<div class="tblwrap" tabindex="0" role="region" aria-label="Bảng nhật ký, kéo ngang để xem thêm cột"><table class="tbl"><thead><tr><th scope="col">Ngày</th>${GKEYS.map((g) => `<th scope="col" class="${GROUPS[g][1]}">${GROUPS[g][0]}</th>`).join('')}</tr></thead>
+  return `<div class="tblwrap" tabindex="0" role="region" aria-label="Bảng nhật ký, kéo ngang để xem thêm cột"><table class="tbl${EXT ? ' more' : ''}"><thead><tr><th scope="col">Ngày</th>${GKEYS.map((g) => `<th scope="col" class="${GROUPS[g][1]}">${GROUPS[g][0]}</th>`).join('')}${EXT ? '<th scope="col">Habit</th><th scope="col">Ăn uống</th>' : ''}</tr></thead>
     <tbody>${days.map((k) => { const o = dayGroups(k); return `<tr><th scope="row"><button data-a="open" data-k="${k}" aria-label="Mở ngày ${dm(k)}">${wd(k)}<small>${dm(k)}</small>${scoreTag(k)}</button></th>
-      ${GKEYS.map((g) => `<td class="grp ${GROUPS[g][1]}">${bullets(o[g])}${g === 'main' ? rawsOf(k).map((e) => `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`).join('') : ''}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+      ${GKEYS.map((g) => `<td class="grp ${GROUPS[g][1]}">${bullets(o[g])}${g === 'main' ? rawsOf(k).map((e) => `<p class="rawcut">${esc(e.raw)}</p><small class="mut">Chưa rút gọn</small>`).join('') : ''}</td>`).join('')}${EXT ? extCells(k) : ''}</tr>`; }).join('')}</tbody></table></div>`;
 }
 function groupsOf(days) {
   return GKEYS.map((g) => {
@@ -166,6 +365,7 @@ function groupsOf(days) {
     return items.length ? `<section class="gsec ${GROUPS[g][1]}"><h2>${GROUPS[g][0]}<small>${items.length}</small></h2>${items.map(([k, x], i) => `<button data-a="open" data-k="${k}"><b>${i && items[i - 1][0] === k ? '' : wd(k)}</b><span>${esc(x)}</span></button>`).join('')}</section>` : '';
   }).join('');
 }
+const tlOf = (days) => days.filter((k) => tl(k).length).map((k) => `<section class="lday"><button class="lhead" data-a="open" data-k="${k}"><h2>${esc(dayName(k))}<small>${dm(k)}</small></h2>${scoreTag(k)}</button>${tlHtml(tl(k))}</section>`).join('');
 const navbar = (a, title, sub, off, unit) => `<div class="week"><button class="ico" data-a="${a}" data-v="-1" aria-label="${unit} trước">${IC.left}</button><p>${title}<small>${sub}</small></p>
   <button class="ico" data-a="${a}" data-v="1" aria-label="${unit} sau" ${off >= 0 ? 'disabled' : ''}>${IC.right}</button></div>`;
 function summary(days) {
@@ -176,31 +376,31 @@ function monthView() {
   const t = toDate(today()), first = new Date(t.getFullYear(), t.getMonth() + st.month, 1), n = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const keys = Array.from({ length: n }, (_, i) => addDays(dkey(first), i)), used = keys.filter(hasDay);
   const sel = keys.includes(st.pick) ? st.pick : used[used.length - 1] || '';
-  return navbar('month', `<b>Tháng ${first.getMonth() + 1}</b> ${first.getFullYear()}`, summary(used), st.month, 'Tháng') + `
+  return navbar('month', `<b>Tháng ${first.getMonth() + 1}</b> ${first.getFullYear()}`, summary(used), st.month - 12, 'Tháng') + `
     <div class="cal">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<i>${WD[i]}</i>`).join('')}${'<span></span>'.repeat((first.getDay() + 6) % 7)}${keys.map((k) => {
     const d = day(k), o = dayGroups(k), has = used.includes(k);
-    return `<button data-a="calday" data-k="${k}" ${canEdit(k) ? '' : 'disabled'} aria-pressed="${k === sel}" class="${k === today() ? 'now' : ''}" style="--s:${(Number(d.score) || 0) * 6}%" aria-label="Ngày ${dm(k)}${d.score ? `, ${esc(d.score)} điểm` : ''}">
-      <small>${+k.slice(8)}</small><b>${esc(d.score || '')}</b><span>${GKEYS.filter((g) => o[g]).map((g) => `<em class="${GROUPS[g][1]}"></em>`).join('')}</span></button>`;
-  }).join('')}</div>${sel ? dayBlock(sel) + (hasDay(sel) ? '' : `<button class="ghost" data-a="open" data-k="${sel}">Viết cho ngày này</button>`) : '<p class="empty">Tháng này chưa có gì.</p>'}`;
+    return `<button data-a="calday" data-k="${k}" aria-pressed="${k === sel}" class="${k === today() ? 'now' : k > today() ? 'next' : ''}" style="--s:${(Number(d.score) || 0) * 6}%" aria-label="Ngày ${dm(k)}${d.score ? `, ${esc(d.score)} điểm` : ''}${k >= today() && plans(k).some((p) => !p.state) ? ', có việc dự định' : ''}">
+      <small>${+k.slice(8)}</small><b>${esc(d.score || '')}</b><span>${GKEYS.filter((g) => o[g]).map((g) => `<em class="${GROUPS[g][1]}"></em>`).join('')}${k >= today() && plans(k).some((p) => !p.state) ? '<em class="todo"></em>' : ''}</span></button>`;
+  }).join('')}</div>${sel ? dayBlock(sel) + (hasDay(sel) || sel > today() ? '' : `<button class="ghost" data-a="open" data-k="${sel}">Viết cho ngày này</button>`) : '<p class="empty">Tháng này chưa có gì.</p>'}`;
 }
-const hasDay = (k) => journal(k).length || condensed(oldGroups(k)) || day(k).score || photos(k).length;
+const hasDay = (k) => journal(k).length || plans(k).some(isDone) || (k <= today() && tl(k).length) || condensed(oldGroups(k)) || day(k).score || photos(k).length;
 function logList() {
   const q = st.q.trim().toLowerCase();
   if (q) {
-    const keys = [...new Set([T_DAY, T_ENTRY, T_JOURNAL].flatMap((t) => DB[t].map((r) => r.date || r.id)))].sort().reverse()
-      .filter((k) => (Object.values(dayGroups(k)).join('\n') + journal(k).map((e) => e.raw).join('\n')).toLowerCase().includes(q));
-    return keys.length ? (st.view === 'table' ? tableOf(keys.slice(0, st.limit)) : keys.slice(0, st.limit).map(dayBlock).join('')) + (keys.length > st.limit ? '<button class="ghost" data-a="more">Xem thêm ngày cũ</button>' : '') : '<p class="empty">Không có ngày nào khớp.</p>';
+    const keys = [...new Set([T_DAY, T_ENTRY, T_JOURNAL, T_PLAN, T_TL].flatMap((t) => DB[t].map((r) => r.date || r.id)))].sort().reverse()
+      .filter((k) => (Object.values(dayGroups(k)).join('\n') + journal(k).map((e) => e.raw).join('\n') + tl(k).map((t) => t.text).join('\n')).toLowerCase().includes(q));
+    return keys.length ? (st.view === 'table' ? tableOf(keys.slice(0, st.limit)) : st.view === 'tl' ? tlOf(keys.slice(0, st.limit)) : keys.slice(0, st.limit).map(dayBlock).join('')) + (keys.length > st.limit ? '<button class="ghost" data-a="more">Xem thêm ngày cũ</button>' : '') : '<p class="empty">Không có ngày nào khớp.</p>';
   }
   if (st.view === 'cal') return monthView();
   const from = weekStart(st.week), days = Array.from({ length: 7 }, (_, i) => addDays(from, i)).filter(hasDay);
   const name = st.week === 0 ? 'Tuần này' : st.week === -1 ? 'Tuần trước' : 'Tuần';
-  const show = { table: tableOf, group: groupsOf }[st.view] || ((l) => l.map(dayBlock).join(''));
-  return navbar('week', `<b>${name}</b> ${dm(from)} – ${dm(addDays(from, 6))}`, summary(days), st.week, 'Tuần') + (days.length ? show(days) || '<p class="empty">Tuần này chưa có ý nào được rút gọn.</p>' : '<p class="empty">Tuần này chưa có gì.</p>');
+  const show = { table: tableOf, group: groupsOf, tl: tlOf }[st.view] || ((l) => l.map(dayBlock).join(''));
+  return navbar('week', `<b>${name}</b> ${dm(from)} – ${dm(addDays(from, 6))}`, summary(days), st.week, 'Tuần') + (days.length ? show(days) || `<p class="empty">Tuần này ${st.view === 'tl' ? 'chưa có mốc giờ nào' : 'chưa có ý nào được rút gọn'}.</p>` : '<p class="empty">Tuần này chưa có gì.</p>');
 }
 function viewLog() {
   return `<div class="datebar"><h1>Nhật ký</h1></div>
     <input type="search" id="q" placeholder="Tìm trong mọi ngày" value="${esc(st.q)}" aria-label="Tìm trong mọi ngày">
-    <div class="views" role="group" aria-label="Dạng xem">${Object.entries(VIEWS).map(([v, n]) => `<button data-a="view" data-v="${v}" aria-pressed="${st.view === v}">${IC[v]}${n}</button>`).join('')}</div><div id="log">${logList()}</div>`;
+    <div class="views" role="group" aria-label="Dạng xem">${Object.entries(VIEWS).map(([v, n]) => `<button data-a="view" data-v="${v}" aria-pressed="${st.view === v}">${IC[v] || IC.clock}${n}</button>`).join('')}</div><div id="log">${logList()}</div>`;
 }
 function paintLog() { $('#view').classList.toggle('wide', st.view === 'table'); $('#log').innerHTML = logList(); loadImages($('#log')); }
 
@@ -215,7 +415,7 @@ function openSheet(s, title, body, foot = '') {
 }
 function closeSheet() { sheet = null; $('#sheet').hidden = true; $('#sheet').innerHTML = ''; $('#app').inert = false; document.body.classList.remove('modal'); render(); }
 const grow = (t) => { const b = t.closest('.body'), y = b?.scrollTop; t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; if (b) b.scrollTop = y; };
-const suffix = (k) => (k === today() ? '' : ` · ${dayName(k)}`);
+const suffix = (k) => (k === today() ? '' : k > addDays(today(), 1) ? ` · ${dshort(k)}` : ` · ${dayName(k)}`);
 const PH = { 'Sáng': 'Sáng nay bạn thấy thế nào? Hôm nay định làm gì?', 'Tối': 'Hôm nay có gì? Làm được gì, chưa được gì, học được gì?' };
 
 /** Mở bài mới (chỉ có k, slot) hoặc bài đã lưu (e) */
@@ -228,7 +428,7 @@ function openJournal(e, k, slot) {
   Object.assign(s.groups, drafts[s.draft + ':g']);
   s.score = Number(day(s.k).score) || 0;
   paintJournal(s);
-  if (!e) $('#raw').focus();
+  if (!e && !$('#evplan li')) $('#raw').focus(); // có việc cần tích thì chưa bật bàn phím
 }
 const grpBox = (g, v = '') => `<div class="grp edit ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3><textarea rows="1" data-g="${g}" placeholder="Mỗi dòng một ý" aria-label="${GROUPS[g][0]}, mỗi dòng một ý">${esc(v)}</textarea></div>`;
 const paintAdds = () => { $('#adds').innerHTML = GKEYS.filter((g) => !$(`#grps [data-g=${g}]`)).map((g) => `<button type="button" class="${GROUPS[g][1]}" data-a="addgrp" data-v="${g}" aria-label="Tự gõ ${GROUPS[g][0]}">${IC.plus}${GROUPS[g][0]}</button>`).join(''); };
@@ -241,13 +441,13 @@ function paintJournal(s) {
   const title = (s.slot ? `Check-in ${s.slot.toLowerCase()}` : 'Ghi thêm') + suffix(s.k), has = condensed(s.groups);
   if (!canEdit(s.k)) return openSheet(s, title, `${groupsHtml(s.groups)}${s.raw ? `<h2>Bản gốc</h2><p class="raw">${esc(s.raw)}</p>` : ''}`);
   openSheet(s, title, `
-    <div id="grps">${GKEYS.filter((g) => lines(s.groups[g]).length).map((g) => grpBox(g, s.groups[g])).join('')}</div>
+    ${extNote(s)}${s.slot === 'Tối' ? '<div id="evplan"></div>' : ''}<div id="grps">${GKEYS.filter((g) => lines(s.groups[g]).length).map((g) => grpBox(g, s.groups[g])).join('')}</div>
     <div id="adds" role="group" aria-label="Tự gõ theo nhóm"></div>
     ${s.raw && condensed(s.base) ? '<h2>Bản gốc</h2>' : ''}<textarea id="raw" rows="${has ? 4 : 9}" data-draft="${esc(s.draft)}" placeholder="${esc(PH[s.slot] || 'Vừa có chuyện gì?')}" aria-label="Nội dung nhật ký">${esc(s.raw)}</textarea>
-    ${has ? '' : '<p class="hint">Bấm micro trên bàn phím rồi cứ nói thoải mái, AI sẽ gọn lại giúp. Muốn tự gõ từng ý thì chạm một nhóm ở trên.</p>'}
+    ${has ? '' : '<p class="hint">Nói một lượt mọi thứ: mấy giờ làm gì, điều tốt, điều chưa tốt, bài học, hôm nay hay thứ sáu định làm gì. AI tự tách vào từng mục. Muốn tự gõ thì chạm một nhóm ở trên.</p>'}
     ${s.slot === 'Tối' ? '<h2>Chấm điểm ngày này</h2><div class="scale ten" id="score"></div>' : ''}`,
-  `${s.id || s.old ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${condensed(s.base) ? 'Gọn lại lần nữa' : 'Nhờ AI gọn lại'}</button>`);
-  paintAdds(); paintScale();
+  `${s.id || s.old ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${condensed(s.base) ? 'Sắp xếp lại' : 'Nhờ AI sắp xếp'}</button>`);
+  paintAdds(); paintScale(); paintEve();
 }
 function paintScale() {
   const s = $('#score');
@@ -260,27 +460,42 @@ function readJournal() {
 }
 async function askAI() {
   const s = sheet; readJournal();
-  if (!s.raw) return toast(condensed(s.groups) ? 'Ý tự gõ thì bấm Lưu là xong. AI chỉ gọn phần kể ở ô bên dưới' : 'Nói hoặc viết vài câu trước nhé');
+  if (!s.raw) return toast(condensed(s.groups) ? 'Ý tự gõ thì bấm Lưu là xong. AI chỉ xử lý phần kể ở ô bên dưới' : 'Nói hoặc viết vài câu trước nhé');
   document.activeElement?.blur?.();
-  openSheet(s, 'Đang gọn lại…', '<div class="wait" role="status"><i></i><i></i><i></i><p>AI đang đọc bài của bạn, thường mất vài giây.</p></div>');
+  openSheet(s, 'Đang sắp xếp…', '<div class="wait" role="status"><i></i><i></i><i></i><p>AI đang đọc bài của bạn, thường mất vài giây.</p></div>');
+  const from = s.k < today() ? s.k : today(), known = DB[T_PLAN].filter((p) => p.date >= from && p.state !== 'Bỏ');
+  const open = [...plans(s.k).filter((p) => !isDone(p)), ...(s.k === today() ? leftover() : [])];
   let r;
-  try { r = await api('ai.clean', { text: splitRaw(s.raw)[0], slot: s.slot }, 120000); } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
+  try {
+    r = await api('ai.all', { text: splitRaw(s.raw)[0], slot: s.slot, today: today(), day: s.k, open: open.map((p) => p.text), done: plans(s.k).filter(isDone).map((p) => p.text),
+      have: { tasks: known.filter((p) => !isDone(p)).map((p) => `${p.text} (${p.date})`), timeline: tl(s.k).map((t) => `${t.start} ${t.text}`.trim()) } }, 120000);
+  } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
   if (sheet !== s) return; // đã đóng bảng trong lúc chờ; bài vẫn còn trong nháp
   if (!r.ok) { paintJournal(s); return toast(r.error || 'AI chưa trả lời được'); }
   const hand = handOf(s); // ý tự gõ giữ nguyên trong cả 3 bản
-  s.opts = r.options.map((o) => Object.fromEntries(GKEYS.map((g) => [g, [...new Set([...hand[g], ...lines(o[g])])].join('\n')]))); s.pick = 1; paintOptions();
+  s.opts = r.options.map((o) => Object.fromEntries(GKEYS.map((g) => [g, [...new Set([...hand[g], ...lines(o[g])])].join('\n')]))); s.pick = 1;
+  const dup = (t) => known.some((p) => p.text.toLowerCase() === t.text.toLowerCase() && p.date === t.date);
+  s.tl = r.timeline.filter((t) => !tl(t.date).some((x) => x.start === t.start && x.text.toLowerCase() === t.text.toLowerCase())); s.items = r.tasks.filter((t) => !dup(t)); s.notes = []; s.did = r.done.map((i) => ({ id: open[i].id, on: true })); paintReview(s);
 }
-function paintOptions() {
-  const s = sheet;
-  openSheet(s, 'Chọn một bản', `<div role="radiogroup" aria-label="Các bản rút gọn">${s.opts.map((o, i) => `<div class="opt" role="radio" tabindex="0" data-a="pick" data-v="${i}" aria-checked="${s.pick === i}"><h2>${STYLES[i]}<i>${IC.check}</i></h2>${groupsHtml(o) || '<p class="empty">Không có ý nào.</p>'}</div>`).join('')}</div>
-    <button class="ghost" data-a="ai">${IC.spark}Viết lại 3 bản khác</button>`,
-  '<button class="ghost" data-a="backraw">Sửa bài gốc</button><button class="primary" data-a="savepick">Lưu vào nhật ký</button>');
+const pickedHtml = (s) => groupsHtml(s.opts[s.pick]) || '<p class="empty">Không có ý nào cho phần này.</p>';
+/** Xem lại mọi thứ AI tách ra trước khi lưu */
+function paintReview(s, focus = -1) {
+  const y = sheet === s && s.seen ? $('#sheet .body')?.scrollTop : 0; s.seen = true;
+  openSheet(s, 'Xem lại rồi lưu', `
+    ${s.tl.length ? `<h2>Timeline<small class="cnt">${s.tl.length}</small></h2>${tlRows(s)}` : ''}
+    ${s.did.length ? `<h2>Đánh dấu đã xong</h2><ul class="plan">${s.did.map((d, i) => `<li class="${d.on ? 'on' : ''}"><div><button class="tick wide" role="checkbox" aria-checked="${d.on}" data-a="did" data-v="${i}"><i>${IC.check}</i><span class="ptext">${esc(planOf(d.id)?.text)}</span></button></div></li>`).join('')}</ul>` : ''}
+    ${s.items.length ? `<h2>Dự định<small class="cnt">${s.items.length}</small></h2>${itemRows(s)}${ITEM_ADD}` : ''}
+    ${s.opts.some(condensed) ? `<h2>Nhật ký</h2><div class="seg" role="group" aria-label="Độ dài">${STYLES.map((n, i) => `<button data-a="pick" data-v="${i}" aria-pressed="${s.pick === i}">${n}</button>`).join('')}</div><div id="picked">${pickedHtml(s)}</div>` : ''}
+    <button class="ghost again" data-a="ai">${IC.spark}Nhờ AI làm lại</button>`,
+  '<button class="ghost" data-a="backraw">Sửa lời kể</button><button class="primary" data-a="savepick">Lưu tất cả</button>');
+  $('#sheet .body').scrollTop = y; if (focus >= 0) $(`[data-pt="${focus}"]`)?.focus();
 }
+const repaint = (focus) => (sheet.type === 'tl' ? paintTl(sheet) : sheet.opts ? paintReview(sheet, focus) : paintItems(sheet, focus));
 const scoreChanged = (s) => s.slot === 'Tối' && s.score !== (Number(day(s.k).score) || 0);
 function saveJournal() {
   const s = sheet, now = new Date().toISOString(), row = { id: s.id || uid(), date: s.k, slot: s.slot, raw: s.raw };
   if (s.raw.length > 45000) return toast('Bài quá dài, hãy tách làm hai');
-  GKEYS.forEach((g) => { row[g] = s.groups[g] || ''; });
+  GKEYS.forEach((g) => { row[g] = s.groups[g] || ''; }); if (s.parts) row.parts = s.parts;
   if (!s.id) row.createdAt = s.createdAt || now;
   if (s.old) clearOld(s.k); // nội dung đã chuyển sang bài mới
   save(T_JOURNAL, row);
@@ -288,7 +503,7 @@ function saveJournal() {
   if (f && !day(s.k)[f]) d[f] = now;
   if (scoreChanged(s)) d.score = s.score || '';
   if (Object.keys(d).length > 1) save(T_DAY, d);
-  clearDraft(s.draft); closeSheet(); toast('Đã lưu vào nhật ký');
+  clearDraft(s.draft); closeSheet(); toast(s.parts ? `Đã lưu nhật ký, ${s.parts}` : 'Đã lưu vào nhật ký');
 }
 
 function openSettings() {
@@ -430,20 +645,39 @@ const ACT = {
   shift(b) { st.date = addDays(st.date, +b.dataset.v); render(); },
   open(b) { st.tab = 'today'; st.date = b.dataset.k; render(); scrollTo(0, 0); },
   more() { st.limit += 30; paintLog(); }, view(b) { st.view = b.dataset.v; LS.set('view', st.view); $$('.views button').forEach((x) => x.setAttribute('aria-pressed', x === b)); paintLog(); },
-  month(b) { st.month = Math.min(0, st.month + +b.dataset.v); st.pick = ''; paintLog(); }, calday(b) { st.pick = b.dataset.k; paintLog(); },
+  month(b) { st.month = Math.min(12, st.month + +b.dataset.v); st.pick = ''; paintLog(); }, calday(b) { st.pick = b.dataset.k; paintLog(); },
   week(b) { st.week = Math.min(0, st.week + +b.dataset.v); paintLog(); scrollTo(0, 0); },
   sync() { syncNow(); if (sheet?.type === 'settings') toast('Đang đồng bộ'); },
-  settings: openSettings, close: closeSheet,
-  quick() { openJournal(null, st.tab === 'today' && canEdit(st.date) ? st.date : today(), ''); },
+  ext(b) { openExt(b.dataset.k); }, settings: openSettings, close: closeSheet,
+  quick() { if (st.tab === 'today' && st.date > today()) return openPlan(st.date); openJournal(null, st.tab === 'today' && canEdit(st.date) ? st.date : today(), ''); },
   checkin(b) { const v = b.dataset.v; const old = oldPost(st.date); openJournal(journal(st.date).find((e) => e.slot === v) || (old?.slot === v ? old : null), st.date, v); },
+  plan(b) { openPlan(b.dataset.k); }, planai: askPlan, plansave: savePlan, planback() { readItems(); paintAsk(sheet); },
+  planhand() { const s = sheet; s.raw = $('#raw').value.trim(); s.notes = []; s.items = (lines(s.raw).length ? lines(s.raw) : ['']).map((text) => ({ text, date: s.k, top: false })); paintItems(s, s.items.length - 1); },
+  planedit(b) { const p = planOf(b.dataset.id); if (!p || sheet) return; paintItems({ type: 'plan', k: p.date, edit: p.id, raw: '', notes: [], items: [{ id: p.id, text: p.text, date: p.date, top: !!p.top }] }); },
+  itemadd() { readItems(); sheet.items.push({ text: '', date: sheet.k, top: false }); repaint(sheet.items.length - 1); },
+  itemdel(b) { readItems(); sheet.items.splice(+b.dataset.v, 1); repaint(); },
+  itemtop(b) { readItems(); const t = sheet.items[+b.dataset.v]; if (!t.top && topFull(t.date, sheet.items, t)) return toast('Mỗi ngày tối đa 3 việc quan trọng'); t.top = !t.top; repaint(); },
+  tick(b) {
+    const p = planOf(b.dataset.id); if (!p) return;
+    if (isDone(p)) return setPlan(p.id, { state: '', doneAt: '' });
+    const early = p.date > today(); // làm xong sớm thì tính cho hôm nay
+    setPlan(p.id, { state: 'Xong', doneAt: new Date().toISOString(), ...(early ? { date: today() } : {}) }, early ? 'Xong sớm, đã ghi vào hôm nay' : 'Xong, đã vào Việc chính');
+  },
+  planmove(b) { movePlan(b.dataset.id, b.dataset.k); },
+  plandrop(b) { if (sheet?.edit) closeSheet(); setPlan(b.dataset.id, { state: 'Bỏ', doneAt: '' }, 'Đã bỏ việc này'); },
   openold(b) { const o = oldPost(b.dataset.k); if (o) openJournal(o); },
   openj(b) { const e = DB[T_JOURNAL].find((x) => x.id === b.dataset.id); if (e) openJournal(e); },
-  ai: askAI, pick(b) { sheet.pick = +b.dataset.v; $$('#sheet .opt').forEach((x, i) => x.setAttribute('aria-checked', i === sheet.pick)); },
-  backraw() { paintJournal(sheet); },
+  ai: askAI, pick(b) { sheet.pick = +b.dataset.v; $$('#sheet .seg button').forEach((x, i) => x.setAttribute('aria-pressed', i === sheet.pick)); $('#picked').innerHTML = pickedHtml(sheet); },
+  backraw() { sheet.opts = null; paintJournal(sheet); },
   savepick() {
-    const s = sheet, hand = handOf(s), own = GKEYS.filter((g) => hand[g].length).map((g) => `${GROUPS[g][0]}: ${hand[g].join('; ')}`);
+    readItems(); const s = sheet, hand = handOf(s), own = GKEYS.filter((g) => hand[g].length).map((g) => `${GROUPS[g][0]}: ${hand[g].join('; ')}`);
     s.raw = splitRaw(s.raw)[0] + (own.length ? OWN + own.join('\n') : '');
-    s.groups = { ...s.opts[s.pick] }; saveJournal();
+    s.groups = { ...s.opts[s.pick] };
+    if (s.raw.length > 45000) return toast('Bài quá dài, hãy tách làm hai');
+    const now = new Date().toISOString(), did = s.did.filter((d) => d.on), tasks = s.items.filter((t) => t.text), marks = commitTl(s.tl.filter((t) => t.text));
+    did.forEach((d) => save(T_PLAN, { id: d.id, state: 'Xong', doneAt: now, ...(planOf(d.id).date < s.k ? { date: s.k } : {}) })); commitItems(tasks);
+    s.parts = [marks && `${marks} mốc giờ`, tasks.length && `${tasks.length} việc dự định`, did.length && `${did.length} việc đã xong`].filter(Boolean).join(', ');
+    saveJournal();
   },
   addgrp(b) {
     const g = b.dataset.v, next = $$('#grps [data-g]').find((t) => GKEYS.indexOf(t.dataset.g) > GKEYS.indexOf(g));
@@ -454,9 +688,18 @@ const ACT = {
     const s = sheet; readJournal();
     if (s.raw || condensed(s.groups)) return saveJournal();
     if (s.id || s.old) return toast('Muốn bỏ bài này thì bấm nút thùng rác');
+    if (!scoreChanged(s) && s.slot === 'Tối' && plans(s.k).some(isDone)) { if (!day(s.k).pmAt) save(T_DAY, { id: s.k, pmAt: new Date().toISOString() }); closeSheet(); return toast('Đã lưu'); }
     if (!scoreChanged(s)) return toast('Nói hoặc viết vài câu trước nhé');
     save(T_DAY, { id: s.k, score: s.score || '', pmAt: s.score ? day(s.k).pmAt || new Date().toISOString() : '' }); closeSheet(); toast(s.score ? 'Đã lưu điểm' : 'Đã bỏ điểm');
   },
+  tledit(b) { openTl(b.dataset.k); }, telltl() { openJournal(null, st.date, ''); $('#raw').placeholder = 'Ví dụ: bảy rưỡi dậy, tám giờ tới mười giờ dựng video, trưa ăn với Hà…'; },
+  tladd() { readItems(); sheet.tl.push({ date: sheet.k, start: '', end: '', text: '' }); repaint(); const l = $$('#sheet [data-ts]'); l[l.length - 1].focus(); },
+  tldel(b) { readItems(); sheet.tl.splice(+b.dataset.v, 1); repaint(); },
+  tlsave() {
+    readItems(); const s = sheet, keep = s.tl.filter((t) => t.text), gone = s.ids.filter((id) => !keep.some((t) => t.id === id)); // bỏ hết chữ cũng là xóa mốc
+    gone.forEach((id) => remove(T_TL, id)); commitTl(keep); closeSheet(); toast('Đã lưu timeline');
+  },
+  did(b) { const d = sheet.did[+b.dataset.v]; d.on = !d.on; b.setAttribute('aria-checked', d.on); b.closest('li').classList.toggle('on', d.on); },
   score(b) { sheet.score = sheet.score === +b.dataset.v ? 0 : +b.dataset.v; paintScale(); },
   noinstall() { LS.set('noinstall', true); render(); },
   undo() { const f = undo; undo = null; $('#toast').classList.remove('on'); f?.(); },
@@ -504,6 +747,13 @@ document.addEventListener('input', (ev) => {
   if (t.tagName === 'TEXTAREA') grow(t);
   if (t.id === 'q') { st.q = t.value; paintLog(); }
 });
+document.addEventListener('change', (ev) => {
+  const t = ev.target; if (t.type !== 'date' || !t.value) return;
+  if (t.dataset.mv) return movePlan(t.dataset.mv, t.value);
+  if (t.dataset.pd) { readItems(); const it = sheet.items[+t.dataset.pd]; if (t.value < today() && t.value !== it.date) { repaint(); return toast('Chọn hôm nay hoặc ngày sau nhé'); } it.date = t.value; if (it.top && topFull(it.date, sheet.items, it)) { it.top = false; toast('Ngày đó đã đủ 3 việc quan trọng'); } repaint(); }
+  if (t.dataset.td) { readItems(); sheet.tl[+t.dataset.td].date = t.value; repaint(); }
+});
+document.addEventListener('click', (ev) => { if (ev.target.matches?.('.dchip input')) try { ev.target.showPicker(); } catch (e) { /* trình duyệt tự mở lịch */ } });
 document.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if (ev.target.id === 'phf') {
@@ -518,7 +768,6 @@ document.addEventListener('submit', async (ev) => {
 });
 document.addEventListener('keydown', (ev) => {
   if (st.locked) { if (/^\d$/.test(ev.key)) key(ev.key); else if (ev.key === 'Backspace') key('x'); return; }
-  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.opt')) { ev.preventDefault(); return ACT.pick(ev.target); }
   if (/^Arrow(Left|Right)$/.test(ev.key) && !$('#viewer').hidden && !$('#phf')) return $(`#viewer .${ev.key === 'ArrowLeft' ? 'prev' : 'next'}:not(:disabled)`)?.click();
   if (ev.key === 'Escape') { if (!$('#viewer').hidden) ACT.closeview(); else if (sheet) ACT.close(); }
 });
@@ -531,7 +780,7 @@ $('#file').addEventListener('change', async (ev) => {
 
 /* ---------- Khởi động ---------- */
 hooks.sync = () => { if (!st.locked) renderTop(); };
-hooks.data = () => { if (!st.locked && !sheet && document.activeElement?.id !== 'q') render(); };
+hooks.data = () => { loadExt(); if (!st.locked && !sheet && document.activeElement?.id !== 'q') render(); };
 hooks.auth = () => { LS.del('token'); LS.del('pin'); showLock(); };
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {

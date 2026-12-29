@@ -17,13 +17,16 @@ Nhật ký phát triển bản thân: sáng, tối hoặc bất cứ lúc nào, 
 2. Apps Script → Cài đặt dự án → Thuộc tính tập lệnh → thêm `ANTHROPIC_API_KEY`. Không để key ở nơi nào khác.
 3. Chạy lại hàm **setup** một lần để cấp quyền "kết nối dịch vụ bên ngoài".
 
-Giá 0,10 USD / 1 triệu token vào và 0,50 USD / 1 triệu token ra (xem ngày 29/12/2026). Tối đa 60 lần gọi mỗi ngày, sửa ở `AI_PER_DAY` trong `backend/Code.js`. Chỉ khi bấm nút AI thì bài viết mới được gửi tới Anthropic.
+Giá 0,10 USD / 1 triệu token vào và 0,50 USD / 1 triệu token ra (xem ngày 29/12/2026). Tối đa 60 lần gọi mỗi ngày, sửa ở `AI_PER_DAY` trong `backend/Code.js`. Chỉ khi bấm nút AI thì bài viết, kèm việc dự định và timeline đã lưu, mới được gửi tới Anthropic.
 
 ## Cách hoạt động
+- Nói một lượt ở nút Sáng, Tối hoặc +: AI tách ra timeline, điểm cộng, điểm trừ, bài học, việc dự định kèm ngày, và việc cũ đã làm xong. Xem lại rồi mới lưu. Mốc giờ nằm ở tab **Timeline**.
+- Kế hoạch: việc dự định cho hôm nay hoặc ngày sau. Tích xong thì việc tự hiện ở Việc chính của ngày đó. Lưu ở tab **Kế hoạch**.
+- Thẻ Habit và ăn uống đọc Sheet của MidKHabit và MidKStrong (60 ngày gần nhất), chỉ xem, không ghi. "Ăn đủ" là đạm từ 90% mục tiêu và calo lệch không quá 10%.
 - Ô viết có nút cho 5 nhóm để tự gõ từng ý, không cần AI. Dùng cả hai thì ý tự gõ được giữ nguyên trong mọi bản AI đưa ra.
 - Kéo quá ảnh đầu (bên trái) thì sang ngày hôm trước, kéo quá ảnh cuối thì sang ngày kế tiếp.
 - Ảnh: app đọc giờ chụp và tọa độ có sẵn trong ảnh, máy chủ đổi tọa độ thành tên địa điểm bằng dịch vụ Maps của Google. Cả hai đều sửa được; ảnh không có sẵn thì lấy giờ của file.
-- Tab Nhật ký có 4 dạng xem: danh sách theo ngày, bảng theo cột, gom theo nhóm và lịch tháng. App nhớ dạng xem chọn lần cuối.
+- Tab Nhật ký có 5 dạng xem: danh sách theo ngày, bảng theo cột, gom theo nhóm, lịch tháng và timeline. App nhớ dạng xem chọn lần cuối.
 - Bản rút gọn và bản gốc nằm ở tab **Nhật ký** trong Sheet. Tab **Ghi chép** là dữ liệu kiểu cũ, app vẫn hiện nhưng không ghi thêm.
 - Mọi thứ lưu trên máy trước, có mạng thì tự gửi lên Sheet và Drive.
 - Mọi ngày cũ đều viết thêm, sửa, xóa được; ngày xa thì mở từ dạng Lịch. Bài kiểu cũ (tab Ghi chép) khi sửa sẽ chuyển thành bài ở tab Nhật ký. Trước 3 giờ sáng vẫn tính là ngày hôm trước.

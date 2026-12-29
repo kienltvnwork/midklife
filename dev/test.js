@@ -23,6 +23,43 @@ sync(up('__proto__', { id: 'x' }), up('Lạ', { id: 'x' }));
 const ph = { action: 'photo.add', token, id: 'photo-0001', date: '2026-12-29', data: Buffer.from('jpg').toString('base64') };
 assert(call(ph).ok); assert(call(ph).ok); assert.equal(get()['Ảnh'].length, 1, 'gửi lại không tạo trùng'); assert.equal(Object.keys(be.files).length, 1);
 assert.equal(Buffer.from(call({ action: 'photo.get', token, id: 'photo-0001' }).data, 'base64').toString(), 'jpg');
+{ // kế hoạch
+  sync(up('Kế hoạch', { id: 'k1', date: '2027-01-05', text: '=Gọi A', top: 'x' })); sync(up('Kế hoạch', { id: 'k1', state: 'Xong', date: '2027-01-06', moves: 1 })); sync(up('Kế hoạch', { id: 'k2', text: 'thiếu ngày' }));
+  const p = get()['Kế hoạch']; assert.equal(p.length, 1); assert.deepEqual([p[0].text, p[0].date, p[0].top, p[0].state, p[0].moves], ['=Gọi A', '2027-01-06', 'x', 'Xong', 1]);
+  const had = be.props.ANTHROPIC_API_KEY, cnt = be.props.AI_COUNT, plan = (o) => call({ action: 'ai.plan', token, text: 'x', today: '2026-12-29', ...o }), reply = (o) => { be.ai.reply = { code: 200, body: { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(o) }] } }; };
+  assert.equal(call({ action: 'ai.plan', text: 'x' }).auth, false); be.props.ANTHROPIC_API_KEY = 'k';
+  assert.equal(plan({ today: 'x' }).ok, false); assert.equal(plan({ text: ' ' }).ok, false);
+  const t = (text, date, top = true) => ({ text, date, top });
+  reply({ tasks: [t('- Gọi  A', '2027-01-01'), t('Cũ', '2026-12-01'), t('Sai', 'thứ sáu'), t('B', '2026-12-30'), t('C', '2026-12-30'), t('', '2026-12-30')], notes: ['ngủ ngon', ''] });
+  const r = plan({ day: '2026-12-30' }); assert.deepEqual(r.tasks, [t('Gọi A', '2027-01-01'), t('Cũ', '2026-12-30'), t('Sai', '2026-12-30'), t('B', '2026-12-30'), t('C', '2026-12-30', false)], 'ngày lạ về mặc định, tối đa 3 việc quan trọng'); assert.deepEqual(r.notes, ['ngủ ngon']);
+  const m = be.ai.last.body.messages[0].content; assert(m.includes('2026-12-29 Thứ ba (hôm nay)') && m.includes('2027-01-01 Thứ sáu') && m.includes('Ngày mặc định: 2026-12-30'));
+  assert(plan({ day: '2020-01-01' }).ok); assert(be.ai.last.body.messages[0].content.includes('Ngày mặc định: 2026-12-29'));
+  reply({ tasks: [], notes: [] }); assert.equal(plan({}).ok, false); be.ai.reply = null;
+  assert(call({ action: 'ai.clean', token, text: 'họp', slot: 'Tối', done: ['Gọi A'] }).ok); assert(be.ai.last.body.messages[0].content.includes('- Gọi A'));
+  // nói một lượt, tách mọi mục
+  const all = (o) => call({ action: 'ai.all', token, text: 'x', today: '2026-12-29', day: '2026-12-28', slot: 'Tối', open: ['Gọi Hà', 'Học'], have: { tasks: ['Nộp'], timeline: ['07:00 Dậy'] }, done: ['Quay'], ...o });
+  const none = { main: [], side: [], plus: [], minus: [], lesson: [] }, jr = { short: none, medium: { ...none, plus: ['- vui '] }, full: none }, tl = (start, end, text, date = '2026-12-28') => ({ date, start, end, text });
+  reply({ timeline: [tl('7:05', '', 'Dậy'), tl('25:00', '9:00', 'Sai giờ'), tl('24:00', '', 'Ngủ', 'hôm qua'), tl('08:00', '', ' ')], tasks: [t('A', '2026-12-28'), t('B', '2027-01-01', false)], done: [2, 2, 9, 0], journal: jr });
+  const a = all({}); assert(a.ok, a.error); assert.deepEqual(a.timeline, [tl('07:05', '', 'Dậy'), tl('', '', 'Sai giờ'), tl('00:00', '', 'Ngủ')]); assert.deepEqual(a.tasks, [t('A', '2026-12-29'), t('B', '2027-01-01', false)], 'việc định làm không rơi vào ngày đã qua'); assert.deepEqual(a.done, [1]); assert.equal(a.options[1].plus, 'vui');
+  const c = be.ai.last.body.messages[0].content; ['2. Học', '- Timeline: 07:00 Dậy', '- Dự định: Nộp', '- Đã xong: Quay', 'Ngày của bài: 2026-12-28, kể buổi tối', '2026-12-28 Thứ hai (hôm qua)', 'làm: 2026-12-29'].forEach((x) => assert(c.includes(x), x));
+  reply({ timeline: [], tasks: [], done: [], journal: { short: none, medium: none, full: none } }); assert.equal(all({}).ok, false); assert.equal(all({ today: '' }).ok, false); be.ai.reply = null;
+  if (had === undefined) delete be.props.ANTHROPIC_API_KEY; else be.props.ANTHROPIC_API_KEY = had; if (cnt === undefined) delete be.props.AI_COUNT; else be.props.AI_COUNT = cnt;
+}
+{ // habit và ăn uống từ Sheet của app khác (số liệu bịa)
+  const now = Date.now(), key = (n) => new Date(now - n * 864e5).toISOString().slice(0, 10), all = 'CN T2 T3 T4 T5 T6 T7';
+  assert.equal(call({ action: 'ext.get' }).auth, false, 'phải có PIN');
+  be.addSheet('10x8j5KXh1vH8fnYMAX79o-KsPL1HSXd_5XyPIXZy6vQ', {
+    Habits: [['id', 'name', 'emoji', 'days', 'target', 'unit', 'created', 'order', 'deleted'], ['b', 'Đi bộ', '🚶', all, 10, 'K', key(5), 2, ''], ['a', 'Đọc', '📚', all, '1', '', key(5), 1, ''], ['c', 'Bỏ', '', all, 1, '', key(5), 3, true], ['m', 'Mới', '', all, 1, '', key(0), 4, ''], ['n', 'Không có lịch', '', 'T9', 1, '', key(5), 5, '']],
+    Logs: [['date', 'habit', 'count', 'habitId'], [key(1), 'Đi bộ', 7, 'b'], [new Date(now - 864e5), 'Đọc', '1', 'a'], [key(3), 'Đọc', 0, 'a'], [key(99), 'Đọc', 1, 'a']] });
+  be.addSheet('1XDI6j9VgfDcOF6yWKtimxGEOfglBceWRP2T_Z5nAEWE', {
+    Profile: [['Khoá', 'Giá trị', 'Tài khoản'], ['kcal', '9999', 'khac'], ['kcal', '2100', ''], ['protein', 155, '']],
+    Meals: [['ID', 'Ngày', 'Kcal', 'Protein (g)', 'Tài khoản'], ['1', key(1), 389, 16.9, ''], ['2', key(1), '100,5', 1, 'khac'], ['3', key(1), 300, 60, '']] });
+  let x = call({ action: 'ext.get', token }); assert(x.ok); assert.deepEqual(x.warn, []); assert.deepEqual(x.goal, { kcal: 2100, protein: 155 });
+  assert.deepEqual(x.days[key(1)].habits, [{ e: '📚', name: 'Đọc', done: true }, { e: '🚶', name: 'Đi bộ', done: false, n: '7/10 K' }]);
+  assert.deepEqual([x.days[key(1)].kcal, x.days[key(1)].protein], [689, 76.9], 'không lẫn người dùng khác');
+  assert.equal(x.days[key(3)], undefined); assert.equal(x.days[key(99)], undefined); assert.equal(x.days[key(0)].habits.length, 3);
+  be.addSheet('1XDI6j9VgfDcOF6yWKtimxGEOfglBceWRP2T_Z5nAEWE', null); x = call({ action: 'ext.get', token }); assert.deepEqual(x.warn, ['food']); assert(x.days[key(1)].habits, 'một bên lỗi, bên kia vẫn có');
+}
 const before = get()['Ảnh'][0]; assert.equal(before.takenAt, '');
 sync(up('Ảnh', { id: 'photo-0001', takenAt: '2026-12-28T17:05', place: 'Hồ Tây', gps: '21.05,105.82', fileId: 'x', date: '2000-01-01' }), up('Ảnh', { id: 'la-hoac', place: 'x' }));
 let q = get()['Ảnh']; assert.equal(q.length, 1); assert.deepEqual([q[0].takenAt, q[0].place, q[0].gps], ['2026-12-28T17:05', 'Hồ Tây', '21.05,105.82']);

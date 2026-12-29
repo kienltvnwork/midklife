@@ -19,8 +19,8 @@ const today = () => { const d = new Date(); d.setHours(d.getHours() - NIGHT_HOUR
 const canEdit = (k) => k <= today(); // mọi ngày cũ đều sửa được, chỉ ngày mai trở đi là chưa
 
 // ---------- Dữ liệu ----------
-const T_DAY = 'Ngày', T_ENTRY = 'Ghi chép', T_PHOTO = 'Ảnh', T_JOURNAL = 'Nhật ký';
-const DB = { [T_DAY]: [], [T_ENTRY]: [], [T_PHOTO]: [], [T_JOURNAL]: [] };
+const T_DAY = 'Ngày', T_ENTRY = 'Ghi chép', T_PHOTO = 'Ảnh', T_JOURNAL = 'Nhật ký', T_PLAN = 'Kế hoạch', T_TL = 'Timeline';
+const DB = { [T_DAY]: [], [T_ENTRY]: [], [T_PHOTO]: [], [T_JOURNAL]: [], [T_PLAN]: [], [T_TL]: [] };
 const META = Object.assign({ sheetUrl: '', folderUrl: '', lastSync: '' }, LS.get('meta', {}));
 let QUEUE = LS.get('queue', []);
 
