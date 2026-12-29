@@ -64,6 +64,7 @@ function toast(msg, undoFn) {
 // Nháp: chữ đang gõ được giữ lại nếu lỡ đóng bảng hoặc app bị tắt
 const drafts = LS.get('drafts', {});
 const setDraft = (k, v) => { if (v) drafts[k] = v; else delete drafts[k]; LS.set('drafts', drafts); };
+const clearDraft = (k) => { delete drafts[k + ':g']; setDraft(k, ''); }; // ':g' là các ý tự gõ theo nhóm
 
 /* ---------- Khung ---------- */
 function syncLabel() {
@@ -223,20 +224,30 @@ function openJournal(e, k, slot) {
   s.draft = s.id || (s.old ? `${s.k}:cu` : `${s.k}:nk:${s.slot}`);
   s.raw = drafts[s.draft] ?? e?.raw ?? '';
   s.groups = e ? Object.fromEntries(GKEYS.map((g) => [g, e[g] || ''])) : {};
+  s.base = e?.raw ? { ...s.groups } : {}; // ý đã có trong bản gốc; còn lại là ý tự gõ, AI không được bỏ
+  Object.assign(s.groups, drafts[s.draft + ':g']);
   s.score = Number(day(s.k).score) || 0;
   paintJournal(s);
   if (!e) $('#raw').focus();
 }
+const grpBox = (g, v = '') => `<div class="grp edit ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3><textarea rows="1" data-g="${g}" placeholder="Mỗi dòng một ý" aria-label="${GROUPS[g][0]}, mỗi dòng một ý">${esc(v)}</textarea></div>`;
+const paintAdds = () => { $('#adds').innerHTML = GKEYS.filter((g) => !$(`#grps [data-g=${g}]`)).map((g) => `<button type="button" class="${GROUPS[g][1]}" data-a="addgrp" data-v="${g}" aria-label="Tự gõ ${GROUPS[g][0]}">${IC.plus}${GROUPS[g][0]}</button>`).join(''); };
+/** Cuối bản gốc có thể có phần "Tự ghi:" chép lại các ý tự gõ, để lần sau gọn lại vẫn nhận ra */
+const OWN = '\n\nTự ghi:\n';
+const splitRaw = (raw) => { const i = raw.lastIndexOf(OWN); return i < 0 ? [raw, ''] : [raw.slice(0, i), raw.slice(i + OWN.length)]; };
+/** Các ý tự gõ: không do AI viết ra từ bản gốc */
+const handOf = (s) => { const own = splitRaw(s.raw)[1]; return Object.fromEntries(GKEYS.map((g) => { const ai = lines(s.base[g]).filter((x) => !own.includes(x)); return [g, lines(s.groups[g]).filter((x) => !ai.includes(x))]; })); };
 function paintJournal(s) {
   const title = (s.slot ? `Check-in ${s.slot.toLowerCase()}` : 'Ghi thêm') + suffix(s.k), has = condensed(s.groups);
   if (!canEdit(s.k)) return openSheet(s, title, `${groupsHtml(s.groups)}${s.raw ? `<h2>Bản gốc</h2><p class="raw">${esc(s.raw)}</p>` : ''}`);
   openSheet(s, title, `
-    ${GKEYS.filter((g) => lines(s.groups[g]).length).map((g) => `<div class="grp edit ${GROUPS[g][1]}"><h3>${GROUPS[g][0]}</h3><textarea rows="1" data-g="${g}" aria-label="${GROUPS[g][0]}, mỗi dòng một ý">${esc(s.groups[g])}</textarea></div>`).join('')}
-    ${has ? '<h2>Bản gốc</h2>' : ''}<textarea id="raw" rows="${has ? 4 : 9}" data-draft="${esc(s.draft)}" placeholder="${esc(PH[s.slot] || 'Vừa có chuyện gì?')}" aria-label="Nội dung nhật ký">${esc(s.raw)}</textarea>
-    ${has ? '' : '<p class="hint">Bấm micro trên bàn phím rồi cứ nói thoải mái, AI sẽ gọn lại giúp.</p>'}
+    <div id="grps">${GKEYS.filter((g) => lines(s.groups[g]).length).map((g) => grpBox(g, s.groups[g])).join('')}</div>
+    <div id="adds" role="group" aria-label="Tự gõ theo nhóm"></div>
+    ${s.raw && condensed(s.base) ? '<h2>Bản gốc</h2>' : ''}<textarea id="raw" rows="${has ? 4 : 9}" data-draft="${esc(s.draft)}" placeholder="${esc(PH[s.slot] || 'Vừa có chuyện gì?')}" aria-label="Nội dung nhật ký">${esc(s.raw)}</textarea>
+    ${has ? '' : '<p class="hint">Bấm micro trên bàn phím rồi cứ nói thoải mái, AI sẽ gọn lại giúp. Muốn tự gõ từng ý thì chạm một nhóm ở trên.</p>'}
     ${s.slot === 'Tối' ? '<h2>Chấm điểm ngày này</h2><div class="scale ten" id="score"></div>' : ''}`,
-  `${s.id || s.old ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${has ? 'Gọn lại lần nữa' : 'Nhờ AI gọn lại'}</button>`);
-  paintScale();
+  `${s.id || s.old ? `<button class="ico danger" data-a="del" aria-label="Xóa">${IC.trash}</button>` : ''}<button class="ghost" data-a="saveraw">${has ? 'Lưu' : 'Lưu nguyên'}</button><button class="primary ai" data-a="ai">${IC.spark}${condensed(s.base) ? 'Gọn lại lần nữa' : 'Nhờ AI gọn lại'}</button>`);
+  paintAdds(); paintScale();
 }
 function paintScale() {
   const s = $('#score');
@@ -249,14 +260,15 @@ function readJournal() {
 }
 async function askAI() {
   const s = sheet; readJournal();
-  if (!s.raw) return toast('Nói hoặc viết vài câu trước nhé');
+  if (!s.raw) return toast(condensed(s.groups) ? 'Ý tự gõ thì bấm Lưu là xong. AI chỉ gọn phần kể ở ô bên dưới' : 'Nói hoặc viết vài câu trước nhé');
   document.activeElement?.blur?.();
   openSheet(s, 'Đang gọn lại…', '<div class="wait" role="status"><i></i><i></i><i></i><p>AI đang đọc bài của bạn, thường mất vài giây.</p></div>');
   let r;
-  try { r = await api('ai.clean', { text: s.raw, slot: s.slot }, 120000); } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
+  try { r = await api('ai.clean', { text: splitRaw(s.raw)[0], slot: s.slot }, 120000); } catch (e) { r = { ok: false, error: e.message }; if (e instanceof AuthError) hooks.auth(); }
   if (sheet !== s) return; // đã đóng bảng trong lúc chờ; bài vẫn còn trong nháp
   if (!r.ok) { paintJournal(s); return toast(r.error || 'AI chưa trả lời được'); }
-  s.opts = r.options; s.pick = 1; paintOptions();
+  const hand = handOf(s); // ý tự gõ giữ nguyên trong cả 3 bản
+  s.opts = r.options.map((o) => Object.fromEntries(GKEYS.map((g) => [g, [...new Set([...hand[g], ...lines(o[g])])].join('\n')]))); s.pick = 1; paintOptions();
 }
 function paintOptions() {
   const s = sheet;
@@ -276,7 +288,7 @@ function saveJournal() {
   if (f && !day(s.k)[f]) d[f] = now;
   if (scoreChanged(s)) d.score = s.score || '';
   if (Object.keys(d).length > 1) save(T_DAY, d);
-  setDraft(s.draft, ''); closeSheet(); toast('Đã lưu vào nhật ký');
+  clearDraft(s.draft); closeSheet(); toast('Đã lưu vào nhật ký');
 }
 
 function openSettings() {
@@ -296,7 +308,7 @@ function openAlbum(id) {
   Object.assign(album, { date: p.date, ids: photos(p.date).map((x) => x.id) }); album.i = Math.max(0, album.ids.indexOf(id));
   $('#viewer').innerHTML = `<div class="slides">${album.ids.map((x) => `<figure><img data-photo="${esc(x)}" alt=""></figure>`).join('')}</div>
     <header><button class="ico" data-a="closeview" aria-label="Đóng">${IC.close}</button><b aria-live="polite"></b><span></span></header>
-    ${album.ids.length > 1 ? `<button class="ico nav prev" data-a="slide" data-v="-1" aria-label="Ảnh trước">${IC.left}</button><button class="ico nav next" data-a="slide" data-v="1" aria-label="Ảnh sau">${IC.right}</button>` : ''}<footer></footer>`;
+    <button class="ico nav prev" data-a="slide" data-v="-1" aria-label="Ảnh trước">${IC.left}</button><button class="ico nav next" data-a="slide" data-v="1" aria-label="Ảnh sau">${IC.right}</button><footer></footer>`;
   $('#viewer').hidden = false; document.body.classList.add('modal');
   const s = $('#viewer .slides'); s.scrollLeft = album.i * s.clientWidth;
   s.addEventListener('scroll', () => { const i = Math.round(s.scrollLeft / s.clientWidth); if (i !== album.i && album.ids[i]) { album.i = i; paintInfo(); } }, { passive: true });
@@ -306,9 +318,9 @@ const mapLink = (p) => (/^-?[\d.]+,-?[\d.]+$/.test(p.gps || '') ? `https://www.g
 function paintInfo() {
   const p = photoOf(album.ids[album.i]); if (!p) return;
   const edit = canEdit(p.date), url = mapLink(p), place = p.place || (url ? 'Xem trên bản đồ' : '');
-  $('#viewer header b').textContent = album.ids.length > 1 ? `${album.i + 1} / ${album.ids.length}` : '';
+  $('#viewer header b').textContent = dayLabel(p.date) + (album.ids.length > 1 ? `, ${album.i + 1} / ${album.ids.length}` : '');
   $('#viewer header span').innerHTML = edit ? `<button class="ico danger" data-a="delphoto" data-id="${esc(p.id)}" aria-label="Xóa ảnh">${IC.trash}</button>` : '';
-  $$('#viewer .nav').forEach((b) => { b.disabled = !album.ids[album.i + +b.dataset.v]; });
+  $$('#viewer .nav').forEach((b) => { b.disabled = !album.ids[album.i + +b.dataset.v] && !beyond(p.date, +b.dataset.v); });
   $('#viewer footer').innerHTML = `<div class="pinfo"><p><b>${esc(when(p))}</b>${place ? (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${IC.pin}${esc(place)}</a>` : `<span>${IC.pin}${esc(place)}</span>`) : edit ? '<span class="mut">Chưa có vị trí</span>' : ''}</p>
     ${edit ? `<button class="ico" data-a="editphoto" aria-label="Sửa giờ chụp và vị trí">${IC.edit}</button>` : ''}</div>`;
 }
@@ -330,6 +342,43 @@ function here(b) {
     toast(r.place ? 'Đã điền vị trí' : 'Đã lấy tọa độ, bạn tự điền tên chỗ này nhé');
   }, () => { b.disabled = false; toast('Chưa được phép lấy vị trí'); }, { enableHighAccuracy: true, timeout: 15000 });
 }
+
+/* ---------- Kéo quá ảnh cuối thì sang ngày trước ---------- */
+const dayLabel = (k) => (k >= addDays(today(), -1) ? dayName(k) : `${dayName(k)} ${dm(k)}`);
+/** Ngày nằm sau mép dãy ảnh: quá ảnh cuối (1) là ngày trước đó, quá ảnh đầu (-1) là ngày kế tiếp */
+const beyond = (k, dir) => (dir > 0 ? addDays(k, -1) : k < today() ? addDays(k, 1) : '');
+function goDay(k, dir) {
+  if (!k) return;
+  const inAlbum = !$('#viewer').hidden, list = photos(k);
+  if (inAlbum && list.length) {
+    if (st.tab === 'today') { st.date = k; render(); }
+    openAlbum(list[dir > 0 ? 0 : list.length - 1].id);
+  } else {
+    if (inAlbum) { ACT.closeview(); toast(`${dayLabel(k)} chưa có ảnh`); }
+    ACT.open({ dataset: { k } });
+  }
+  const el = inAlbum && list.length ? $('#viewer .slides') : $('#view'); // trượt vào từ phía vừa kéo
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ transform: `translateX(${dir * 45}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+const PULL = 72; let pull = null;
+document.addEventListener('touchstart', (ev) => {
+  pull = null; const el = ev.target.closest?.('.slides, .strip');
+  if (!el || ev.touches.length > 1 || st.locked || $('#phf') || (el.matches('.strip') && st.tab !== 'today')) return;
+  const t = ev.touches[0], k = el.matches('.slides') ? album.date : st.date;
+  pull = { x: t.clientX, y: t.clientY, k, dir: 0, on: false, first: el.scrollLeft <= 2, last: el.scrollLeft >= el.scrollWidth - el.clientWidth - 2 };
+}, { passive: true });
+document.addEventListener('touchmove', (ev) => {
+  if (!pull) return;
+  if (ev.touches.length > 1) return endPull(false);
+  const dx = ev.touches[0].clientX - pull.x, dy = ev.touches[0].clientY - pull.y, dir = dx < 0 ? 1 : -1, n = Math.abs(dx), to = beyond(pull.k, dir);
+  if (!pull.dir && Math.abs(dy) > n && Math.abs(dy) > 10) return endPull(false); // đang cuộn dọc
+  if (n < 12 || !(dir > 0 ? pull.last : pull.first) || !to) { pull.on = false; $('#pull').hidden = true; return; }
+  pull.dir = dir; pull.on = n >= PULL; const p = $('#pull');
+  p.hidden = false; p.className = `${dir > 0 ? 'r' : 'l'} ${pull.on ? 'on' : ''}`; p.style.setProperty('--p', Math.min(1, n / PULL));
+  p.innerHTML = dir > 0 ? `${dayLabel(to)}${IC.right}` : `${IC.left}${dayLabel(to)}`;
+}, { passive: true });
+function endPull(ok) { const p = pull; pull = null; $('#pull').hidden = true; if (ok && p?.on) goDay(beyond(p.k, p.dir), p.dir); }
+document.addEventListener('touchend', () => endPull(true)); document.addEventListener('touchcancel', () => endPull(false));
 
 /* ---------- Khóa PIN ---------- */
 const lock = { pin: '', first: '', mode: 'login', msg: '', busy: false };
@@ -391,7 +440,16 @@ const ACT = {
   openj(b) { const e = DB[T_JOURNAL].find((x) => x.id === b.dataset.id); if (e) openJournal(e); },
   ai: askAI, pick(b) { sheet.pick = +b.dataset.v; $$('#sheet .opt').forEach((x, i) => x.setAttribute('aria-checked', i === sheet.pick)); },
   backraw() { paintJournal(sheet); },
-  savepick() { sheet.groups = { ...sheet.opts[sheet.pick] }; saveJournal(); },
+  savepick() {
+    const s = sheet, hand = handOf(s), own = GKEYS.filter((g) => hand[g].length).map((g) => `${GROUPS[g][0]}: ${hand[g].join('; ')}`);
+    s.raw = splitRaw(s.raw)[0] + (own.length ? OWN + own.join('\n') : '');
+    s.groups = { ...s.opts[s.pick] }; saveJournal();
+  },
+  addgrp(b) {
+    const g = b.dataset.v, next = $$('#grps [data-g]').find((t) => GKEYS.indexOf(t.dataset.g) > GKEYS.indexOf(g));
+    if (next) next.closest('.grp').insertAdjacentHTML('beforebegin', grpBox(g)); else $('#grps').insertAdjacentHTML('beforeend', grpBox(g));
+    paintAdds(); $('#sheet [data-a=saveraw]').textContent = 'Lưu'; const t = $(`#grps [data-g=${g}]`); grow(t); t.focus();
+  },
   saveraw() {
     const s = sheet; readJournal();
     if (s.raw || condensed(s.groups)) return saveJournal();
@@ -406,16 +464,16 @@ const ACT = {
     const s = sheet;
     if (s.old) {
       const back = clearOld(s.k), pm = s.slot && day(s.k).pmAt; if (pm) save(T_DAY, { id: s.k, pmAt: '' });
-      setDraft(s.draft, ''); closeSheet(); return toast('Đã xóa', () => { back(); if (pm) save(T_DAY, { id: s.k, pmAt: pm }); refresh(); });
+      clearDraft(s.draft); closeSheet(); return toast('Đã xóa', () => { back(); if (pm) save(T_DAY, { id: s.k, pmAt: pm }); refresh(); });
     }
     const e = { ...DB[T_JOURNAL].find((x) => x.id === s.id) }, f = { 'Sáng': 'amAt', 'Tối': 'pmAt' }[e.slot], at = f && day(e.date)[f];
     remove(T_JOURNAL, e.id); if (at) save(T_DAY, { id: e.date, [f]: '' });
-    setDraft(e.id, ''); closeSheet(); toast('Đã xóa', () => { save(T_JOURNAL, e); if (at) save(T_DAY, { id: e.date, [f]: at }); refresh(); });
+    clearDraft(e.id); closeSheet(); toast('Đã xóa', () => { save(T_JOURNAL, e); if (at) save(T_DAY, { id: e.date, [f]: at }); refresh(); });
   },
   addphoto(b) { photoDay = b.dataset.k; $('#file').value = ''; $('#file').click(); },
   photo(b) { openAlbum(b.dataset.id); }, editphoto: editInfo, cancelinfo: paintInfo, here,
   place(b) { const old = [...DB[T_PHOTO], ...PENDING.values()].find((x) => x.place === b.dataset.v); $('#phf').p.value = b.dataset.v; album.gps = old?.gps || ''; },
-  slide(b) { const s = $('#viewer .slides'); s.scrollTo({ left: (album.i + +b.dataset.v) * s.clientWidth, behavior: 'smooth' }); },
+  slide(b) { const s = $('#viewer .slides'), v = +b.dataset.v; if (!album.ids[album.i + v]) return goDay(beyond(album.date, v), v); s.scrollTo({ left: (album.i + +b.dataset.v) * s.clientWidth, behavior: 'smooth' }); },
   closeview() { $('#viewer').hidden = true; $('#viewer').innerHTML = ''; if (!sheet) document.body.classList.remove('modal'); },
   async delphoto(b) {
     if (!confirm('Xóa ảnh này? Ảnh sẽ vào thùng rác của Drive.')) return;
@@ -442,6 +500,7 @@ document.addEventListener('click', (ev) => { const b = ev.target.closest('[data-
 document.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.dataset.draft) setDraft(t.dataset.draft, t.value);
+  if (t.dataset.g && sheet?.draft) setDraft(sheet.draft + ':g', Object.fromEntries($$('#grps [data-g]').map((x) => [x.dataset.g, x.value])));
   if (t.tagName === 'TEXTAREA') grow(t);
   if (t.id === 'q') { st.q = t.value; paintLog(); }
 });

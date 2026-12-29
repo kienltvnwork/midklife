@@ -74,6 +74,9 @@ input[type=search],textarea,#pf input{width:100%;background:var(--card);border:1
 .grp ul{margin:0;padding:0;list-style:none}.grp li{position:relative;padding:2px 0 2px 14px;line-height:1.4;overflow-wrap:anywhere}
 .grp li::before{content:"";position:absolute;left:2px;top:11px;width:5px;height:5px;border-radius:50%;background:var(--k)}
 .grp.edit textarea{background:none;border:0;border-radius:0;padding:4px 0;margin:0;overflow:hidden}
+#adds{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 12px}#adds:empty{display:none}
+#adds button{min-height:44px;display:flex;align-items:center;gap:5px;padding:0 14px 0 10px;border-radius:22px;background:var(--card);border:1px solid var(--line);font-size:14px;font-weight:500}
+#adds svg{width:17px;height:17px;color:var(--k)}
 .jr{background:var(--card);border-radius:var(--r);padding:4px 16px 8px;margin-bottom:10px}.jr>.grp:first-child{margin-top:10px}.jr[data-a]{cursor:pointer}
 .jr>button{width:100%;min-height:44px;display:flex;align-items:center;gap:8px}.jr>button span{color:var(--mut);font-size:14px;flex:1}.jr>button svg{width:18px;height:18px;color:var(--mut)}
 .rawcut{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
@@ -122,6 +125,9 @@ input[type=search],textarea,#pf input{width:100%;background:var(--card);border:1
 .row small{display:block;color:var(--mut);font-size:13px}.row svg{color:var(--mut)}
 #pf{padding:12px 0}
 
+#pull{position:fixed;z-index:40;top:50%;display:flex;align-items:center;gap:4px;padding:10px 14px;border-radius:22px;background:var(--card2);color:var(--tx);font-size:15px;font-weight:600;pointer-events:none;opacity:var(--p);box-shadow:0 4px 18px #0008}
+#pull[hidden]{display:none}#pull svg{width:18px;height:18px}#pull.r{right:12px;transform:translate(calc(40px*(1 - var(--p))),-50%)}#pull.l{left:12px;transform:translate(calc(-40px*(1 - var(--p))),-50%)}
+#pull.on{background:#f0b44f;color:#14182c}
 #viewer{position:fixed;inset:0;z-index:30;background:#070a18}
 .slides{height:100%;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior:contain}.slides::-webkit-scrollbar{display:none}
 .slides figure{flex:0 0 100%;margin:0;display:grid;place-items:center;scroll-snap-align:center;scroll-snap-stop:always;padding:calc(56px + env(safe-area-inset-top)) 0 calc(76px + env(safe-area-inset-bottom));min-height:0}
