@@ -21,6 +21,8 @@ Giá 0,10 USD / 1 triệu token vào và 0,50 USD / 1 triệu token ra (xem ngà
 
 ## Cách hoạt động
 - Nói một lượt ở nút +, chấm điểm ngày cũng ở đó: AI tách ra timeline, điểm cộng, điểm trừ, bài học, việc dự định kèm ngày, và việc cũ đã làm xong. Xem lại rồi mới lưu. Mốc giờ nằm ở tab **Timeline**.
+- Màu nút: **cam** là gọi AI, **vàng** là lưu, viền mờ là các thao tác khác.
+- Nút **Kể theo giờ** ở trang Hôm nay mở bảng riêng của timeline: gõ tay từng mốc, hoặc kể một lượt cho AI điền. Phần kể ở đây chỉ dùng để lấy mốc giờ, không ghi vào nhật ký hay kế hoạch.
 - Mục **Nhìn lại** ở trang Hôm nay gộp cả ngày theo 5 nhóm. Chạm một nhóm để xem ý nào ghi lúc mấy giờ, kể hay tự gõ, rồi sửa, xóa, thêm tại chỗ. Lời kể gốc nằm ở **Xem … lần ghi**.
 - Kế hoạch: việc dự định cho hôm nay hoặc ngày sau. Tích xong thì việc tự hiện ở Việc chính của ngày đó. Lưu ở tab **Kế hoạch**.
 - Hàng đợi: việc chưa biết ngày nào làm. Ghi ở nút **Hàng đợi**, hoặc chọn **Hàng đợi** thay cho ngày. Khi thêm việc cho một ngày thì chọn lại từ danh sách này. Trong Sheet, các việc này có trạng thái `Chờ`, cột Ngày là ngày ghi ra.
