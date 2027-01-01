@@ -283,9 +283,9 @@ function savePlan() {
 }
 
 /* ---------- Timeline: mấy giờ làm gì ---------- */
-const tl = (k) => DB[T_TL].filter((t) => t.date === k).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
-/** Xếp theo giờ; mốc không có giờ đi theo mốc đứng trước nó; trước 3 giờ sáng là cuối ngày */
-const tlKeys = (list) => { let last = ''; return list.map((t) => { if (t.start) last = (t.start < pad(NIGHT_HOURS) ? 'z' : '') + t.start; return [last, t]; }); };
+const tl = (k) => mergeTl(DB[T_TL].filter((t) => t.date === k).sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0)), []); // xếp lại khi đọc, nên mốc lưu từ trước cũng đúng chỗ
+/** Xếp đúng theo giờ từ 00:00, nên 02:00 đứng đầu ngày; mốc không có giờ đi theo mốc đứng trước nó */
+const tlKeys = (list) => { let last = ''; return list.map((t) => { if (t.start) last = t.start; return [last, t]; }); };
 const mergeTl = (a, b) => [...tlKeys(a), ...tlKeys(b)].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)).map((x) => x[1]);
 function commitTl(items) {
   const now = new Date().toISOString(); let n = 0;
